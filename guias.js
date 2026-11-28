@@ -1,0 +1,179 @@
+'use strict';
+/* JR Training Performance · Guías de referencia por deporte, corte de peso y suplementación.
+   Cada cifra lleva su fuente. Son valores orientativos para que el profesional decida: la app nunca
+   los aplica sin que él lo pida y siempre se pueden cambiar. Revisar si se publican guías nuevas.
+
+   Fuentes:
+   [ACSM16]  Thomas DT, Erdman KA, Burke LM. Nutrition and Athletic Performance. Joint position AND/DC/ACSM. Med Sci Sports Exerc 2016;48(3):543-568.
+   [HELMS14] Helms ER, Aragon AA, Fitschen PJ. Evidence-based recommendations for natural bodybuilding contest preparation. JISSN 2014;11:20.
+   [ISSN25]  Ricci A, et al. ISSN position stand: nutrition and weight cut strategies for MMA and other combat sports. JISSN 2025. doi:10.1080/15502783.2025.2467909
+   [REALE17] Reale R, Slater G, Burke LM. Acute-weight-loss strategies for combat sports and applications to Olympic success. IJSPP 2017 (resumen GSSI).
+   [ISSN17C] Kreider RB, et al. ISSN position stand: creatine supplementation. JISSN 2017.
+   [ISSN15B] Trexler ET, et al. ISSN position stand: beta-alanine. JISSN 2015.
+   [ISSN21B] Grgic J, et al. ISSN position stand: sodium bicarbonate and exercise performance. JISSN 2021.
+   [ISSN21C] Guest NS, et al. ISSN position stand: caffeine and exercise performance. JISSN 2021.
+   [EFSA15]  EFSA. Scientific opinion on the safety of caffeine. EFSA Journal 2015;13(5):4102.
+   [IRAKI19] Iraki J, Fitschen P, Espinar S, Helms E. Nutrition recommendations for bodybuilders in the off-season: a narrative review. Sports 2019;7(7):154.
+   [GARTHE11] Garthe I, Raastad T, Refsnes PE, Koivisto A, Sundgot-Borgen J. Effect of two different weight-loss rates on body composition and strength and power-related performance in elite athletes. IJSNEM 2011;21(2):97-104.
+   [PEOS21]  Peos JJ, Helms ER, Fournier PA, et al. Continuous versus intermittent dieting for fat loss and fat-free mass retention in resistance-trained adults: the ICECAP trial. Med Sci Sports Exerc 2021;53(8):1685-1698.
+   [BYRNE18] Byrne NM, Sainsbury A, King NA, Hills AP, Wood RE. Intermittent energy restriction improves weight loss efficiency in obese men: the MATADOR study. Int J Obes 2018;42(2):129-138.
+   [CAMPBELL20] Campbell BI, Aguilar D, Colenso-Semple LM, et al. Intermittent energy restriction attenuates the loss of fat free mass in resistance trained individuals. A randomized controlled trial. J Funct Morphol Kinesiol 2020;5(1):19 (y comentario de reanálisis: solo difirió la masa libre de grasa seca).
+   [IOC18]   Maughan RJ, et al. IOC consensus statement: dietary supplements and the high-performance athlete. Br J Sports Med 2018;52:439-455.
+*/
+(function(global){
+  /* ---------- Deportes (agrupados) ---------- */
+  const SPORT_GROUPS = [
+    {label:'🏋️ Fuerza y físico', sports:[
+      ['gym','Gimnasio · fuerza general','strength'],
+      ['aesthetic','Estética · recomposición','physique'],
+      ['bodybuilding','Culturismo / fitness de competición','physique'],
+      ['powerlifting','Powerlifting · halterofilia','strength',true]
+    ]},
+    {label:'🥊 Deportes de contacto', sports:[
+      ['boxing','Boxeo','combat',true],
+      ['kickboxing','Kickboxing · Muay Thai','combat',true],
+      ['mma','MMA','combat',true],
+      ['grappling','BJJ · Grappling','combat',true],
+      ['judo','Judo · Lucha','combat',true]
+    ]},
+    {label:'🏃 Resistencia', sports:[
+      ['running','Running · trail','endurance'],
+      ['cycling','Ciclismo','endurance'],
+      ['triathlon','Triatlón · natación','endurance']
+    ]},
+    {label:'⚽ Equipo e intermitentes', sports:[
+      ['team','Fútbol · baloncesto · balonmano','team'],
+      ['racket','Pádel · tenis','team'],
+      ['hybrid','CrossFit · Hyrox · híbrido','team']
+    ]},
+    {label:'❤️ Salud', sports:[
+      ['health','Salud general · bienestar','health'],
+      ['other','Otro','health']
+    ]}
+  ];
+  const SPORTS = {};
+  SPORT_GROUPS.forEach(g=>g.sports.forEach(([id,label,profile,weightClass])=>{ SPORTS[id]={id,label,profile,weightClass:!!weightClass,group:g.label}; }));
+
+  /* Volumen de entrenamiento → hidratos diarios [ACSM16] */
+  const VOLUME = {
+    light:{label:'Bajo · técnica o baja intensidad', carbs:[3,5]},
+    moderate:{label:'Moderado · ~1 h/día', carbs:[5,7]},
+    high:{label:'Alto · 1-3 h/día de intensidad moderada-alta', carbs:[6,10]},
+    veryhigh:{label:'Muy alto · 4-5 h/día', carbs:[8,12]}
+  };
+
+  /* Perfiles. protein/fatPct = rango de referencia; start = valor inicial que propone la app (dentro del rango). */
+  const PROFILES = {
+    strength:{label:'Fuerza', protein:[1.2,2.0], start:{protein:1.8,fatPct:25}, fatPct:[20,35], src:'ACSM16',
+      tips:['La proteína diaria total importa más que el momento exacto; repártela en 3-6 comidas.','Hidratos según el volumen de entreno: más los días de sesiones largas o intensas.']},
+    physique:{label:'Físico / estética', protein:[1.2,2.0], start:{protein:2.0,fatPct:22}, fatPct:[15,30], src:'HELMS14',
+      lossPerWeek:[0.5,1],
+      tips:['En definición: 2,3-3,1 g de proteína por kg de masa magra, 15-30 % de las kcal en grasa y el resto en hidratos [Helms 2014].','Pérdida de peso de ~0,5-1 % del peso por semana para conservar músculo [Helms 2014].','Una toma de 0,4-0,5 g/kg de proteína antes y otra después de entrenar [Helms 2014].','La deshidratación y la manipulación de electrolitos los últimos días pueden ser peligrosas y no mejoran necesariamente el aspecto [Helms 2014].','Riesgo aumentado de trastornos alimentarios y de imagen corporal en deportes estéticos: vigila señales y deriva si hace falta [Helms 2014].']},
+    combat:{label:'Combate', protein:[1.2,2.0], start:{protein:2.0,fatPct:25}, fatPct:[20,35], src:'ISSN25',
+      tips:['Durante la bajada de peso, prioriza la proteína: mínimo 1,2-2,0 g/kg, y no bajes de 3-4 g/kg de hidratos [ISSN 2025].','Fuera de campamento, mantente como mucho un 12-15 % por encima de la categoría [ISSN 2025].','Bajada gradual de grasa con déficit moderado; deja el ajuste agudo solo para la semana del combate.']},
+    endurance:{label:'Resistencia', protein:[1.2,2.0], start:{protein:1.6,fatPct:25}, fatPct:[20,35], src:'ACSM16',
+      tips:['Los hidratos son el combustible clave: ajústalos al volumen de cada día.','Durante el ejercicio: 30-60 g/h de hidratos en sesiones de 1-2,5 h y hasta 90 g/h en más de 2,5 h, con mezcla glucosa + fructosa [ACSM 2016].']},
+    team:{label:'Equipo / intermitente', protein:[1.2,2.0], start:{protein:1.7,fatPct:25}, fatPct:[20,35], src:'ACSM16',
+      tips:['Más hidratos en días de partido y de entreno intenso; menos en descanso.','Recuperación: hidratos y proteína en la comida posterior al esfuerzo.']},
+    health:{label:'Salud', protein:[1.2,2.0], start:{protein:1.4,fatPct:30}, fatPct:[20,35], src:'ACSM16',
+      tips:['Prioriza la adherencia: comidas sencillas, verdura, fruta y proteína en cada comida.']}
+  };
+
+  /* ---------- Corte de peso en combate [ISSN25] [REALE17] ---------- */
+  const WEIGHT_CUT = {
+    limits:[{h:72,pct:6.7},{h:48,pct:5.7},{h:24,pct:4.4}],
+    waterPct:[2,4],
+    offCampPct:[12,15],
+    shortRecovery:{hours:6,pct:5},
+    rehydration:{fluid:'1-1,5 L/h', sodium:'50-90 mmol/L', carbs:'hasta 60 g/h'},
+    strategies:[
+      'Bajada crónica de grasa durante el campamento con déficit moderado y proteína alta; el ajuste agudo, solo la última semana.',
+      'Dieta baja en fibra (<10 g/día) los últimos 4 días: ≈1-2 % del peso por menos contenido intestinal [ISSN 2025].',
+      'Menos hidratos y entreno: el glucógeno y su agua pueden suponer ≈1-2 % del peso [ISSN 2025].',
+      'Pérdida de agua (sauna, baño caliente, trajes) solo con supervisión: lo óptimo es ≈2-4 % del peso en las 24 h previas al pesaje [ISSN 2025].',
+      'Nunca diuréticos ni laxantes: los diuréticos están prohibidos por el código antidopaje y son peligrosos.'
+    ],
+    redFlags:['Mareo o desmayo','Confusión o dolor de cabeza fuerte','Calambres intensos','Palpitaciones o pulso muy acelerado','No orinar o orina muy oscura (7-8)','Náuseas o vómitos'],
+    urine:[
+      [1,'Muy clara'],[2,'Clara'],[3,'Amarillo pálido'],[4,'Amarillo'],[5,'Amarillo oscuro'],[6,'Ámbar'],[7,'Ámbar oscuro'],[8,'Marrón']
+    ],
+    feelings:[[5,'Muy bien'],[4,'Bien'],[3,'Normal'],[2,'Cansado'],[1,'Muy mal']]
+  };
+
+  /* ---------- Suplementos ----------
+     dose.type: 'perkg' (se calcula con el peso) o 'fixed'. Ninguna dosis se aplica sin confirmación del profesional. */
+  const SUPPLEMENTS = [
+    {id:'protein', name:'Proteína en polvo (suero o vegetal)', group:'Proteína', unit:'g', dose:{type:'perkg',min:0.4,max:0.5,per:'toma'},
+      timing:'Antes y/o después de entrenar, o para completar la proteína del día', food:'Proteína de suero en polvo',
+      evidence:'Útil para llegar a la proteína diaria (1,2-2,0 g/kg [ACSM 2016]). Tomas de 0,4-0,5 g/kg alrededor del entreno [Helms 2014].',
+      caution:'Revisa alérgenos (leche, soja). Cuenta en las macros del día.'},
+    {id:'creatine', name:'Creatina monohidrato', group:'Rendimiento', unit:'g', dose:{type:'fixed',min:3,max:5,per:'día'},
+      timing:'Cada día, a cualquier hora (con una comida si sienta mejor)',
+      evidence:'Mantenimiento 3-5 g/día. Carga opcional: 0,3 g/kg/día durante 5-7 días, repartida en 4 tomas [ISSN 2017].',
+      caution:'Puede subir algo de peso por retención de agua: tenlo en cuenta en deportes con categoría de peso y en la semana del pesaje.'},
+    {id:'caffeine', name:'Cafeína', group:'Rendimiento', unit:'mg', dose:{type:'perkg',min:3,max:6,per:'toma'},
+      timing:'≈60 min antes del entreno o la competición', single:200, daily:400,
+      evidence:'3-6 mg/kg antes del ejercicio [ISSN 2021; COI 2018]. Tomas sueltas de hasta 200 mg y hasta 400 mg/día sin problemas de seguridad en adultos sanos [EFSA 2015].',
+      caution:'Por encima de 200 mg por toma, valora la tolerancia individual. Puede alterar el sueño si se toma por la tarde. Embarazo/lactancia: máx. 200 mg/día [EFSA 2015]. Cuenta el café y las bebidas energéticas.'},
+    {id:'carbs-intra', name:'Hidratos para el entreno (maltodextrina, ciclodextrina, amilopectina, glucosa + fructosa)', group:'Hidratos', unit:'g/h', dose:{type:'fixed',min:30,max:60,per:'hora'},
+      timing:'Durante sesiones de más de ~1 h o en competiciones largas',
+      evidence:'30-60 g/h en esfuerzos de 1-2,5 h; hasta 90 g/h en más de 2,5 h con mezcla glucosa + fructosa [ACSM 2016].',
+      caution:'La ciclodextrina o la amilopectina no han demostrado claramente ser mejores que la maltodextrina u otros hidratos: elige por tolerancia y precio. Prueba la pauta en entrenamientos. Si es un producto de marca, añádelo como alimento con los datos de su etiqueta.'},
+    {id:'electrolytes', name:'Electrolitos · bebida de rehidratación', group:'Hidratación', unit:'ml', dose:{type:'none'},
+      timing:'Sesiones largas o con mucho calor; tras el pesaje en deportes de combate',
+      evidence:'Tras el pesaje: solución de rehidratación oral a 1-1,5 L/h con 50-90 mmol/L de sodio y después hidratos rápidos, hasta 60 g/h [ISSN 2025].',
+      caution:'Ajusta según la sudoración. En personas con hipertensión o enfermedad renal, solo con criterio sanitario.'},
+    {id:'beta-alanine', name:'Beta-alanina', group:'Rendimiento', unit:'g', dose:{type:'fixed',min:4,max:6,per:'día'},
+      timing:'Repartida en tomas de 2 g o menos, durante al menos 2-4 semanas',
+      evidence:'4-6 g/día en tomas ≤2 g durante ≥2-4 semanas; útil en esfuerzos de alta intensidad de ~1-4 min [ISSN 2015].',
+      caution:'Puede dar hormigueo en la piel (parestesia), inofensivo; repartir la dosis lo reduce.'},
+    {id:'bicarbonate', name:'Bicarbonato sódico', group:'Rendimiento', unit:'g', dose:{type:'perkg',min:0.3,max:0.3,per:'toma'},
+      timing:'Antes de esfuerzos muy intensos de 30 s a 12 min; probar antes en entrenamiento',
+      evidence:'0,3 g/kg parece la dosis óptima para esfuerzos intensos de 30 s-12 min [ISSN 2021].',
+      caution:'Frecuentes molestias digestivas. Aporta mucho sodio. No usar sin haberlo probado en entrenamientos.'},
+    {id:'custom', name:'Otro suplemento', group:'Otros', unit:'', dose:{type:'none'}, timing:'', evidence:'', caution:''}
+  ];
+  const SUPPLEMENT_NOTE = 'Solo unos pocos suplementos tienen buena evidencia de mejora del rendimiento (entre ellos cafeína, creatina, tampones como el bicarbonato o la beta-alanina, y nitratos), la respuesta varía entre personas y deben probarse antes en entrenamientos. Algunos productos pueden estar contaminados con sustancias prohibidas: en deportistas federados o con controles, usa marcas con certificación de terceros [COI 2018].';
+  const DAYS = {all:'Todos los días', train:'Días de entreno', rest:'Días de descanso', comp:'Día de competición'};
+
+  const SOURCES = {
+    ACSM16:'Thomas, Erdman y Burke (2016). Nutrition and Athletic Performance. AND/DC/ACSM.',
+    HELMS14:'Helms, Aragon y Fitschen (2014). Natural bodybuilding contest preparation. JISSN.',
+    ISSN25:'Ricci et al. (2025). ISSN: nutrición y corte de peso en MMA y deportes de combate.',
+    REALE17:'Reale, Slater y Burke (2017). Acute-weight-loss strategies for combat sports.',
+    EFSA15:'EFSA (2015). Scientific opinion on the safety of caffeine.',
+    IOC18:'Maughan et al. (2018). Consenso del COI sobre suplementos.',
+    IRAKI19:'Iraki, Fitschen, Espinar y Helms (2019). Nutrition recommendations for bodybuilders in the off-season. Sports.',
+    GARTHE11:'Garthe et al. (2011). Dos ritmos de pérdida de peso (0,7 % vs 1,4 %/semana) en deportistas de élite. IJSNEM.',
+    PEOS21:'Peos et al. (2021). Dieta continua frente a intermitente en personas entrenadas: ensayo ICECAP. Med Sci Sports Exerc.',
+    BYRNE18:'Byrne et al. (2018). Restricción intermitente en hombres con obesidad: estudio MATADOR. Int J Obes.',
+    CAMPBELL20:'Campbell et al. (2020). Recargas de hidratos y masa libre de grasa en personas entrenadas. J Funct Morphol Kinesiol.'
+  };
+
+  /* Ritmos de cambio de peso de referencia (% del peso corporal por semana). */
+  const WEIGHT_RATES = {
+    loss:{min:0.5, max:1.0, src:'HELMS14', text:'Pérdida de ~0,5-1 % del peso por semana para conservar músculo [Helms 2014].'},
+    gain:{min:0.25, max:0.5, src:'IRAKI19', text:'Ganancia de ~0,25-0,5 % del peso por semana en principiantes e intermedios; más lento en avanzados [Iraki 2019].'}
+  };
+
+  /* Estrategias de corte de peso (fase de pérdida de grasa) hasta un peso objetivo.
+     rate = % del peso corporal por semana (rango); cycle = semanas de déficit + semanas en mantenimiento;
+     refeed = días por semana con más hidratos en mantenimiento. Para la semana del pesaje en deportes con
+     categoría se usa el módulo de corte agudo (WEIGHT_CUT, ISSN 2025): esto es la fase previa, de semanas o meses. */
+  const CUT_STRATEGIES = {
+    slow:{label:'Progresivo (conservar músculo)', rate:[0.5,0.7], cycle:null, refeed:0, src:['GARTHE11','HELMS14'],
+      text:'Perder ~0,7 % del peso por semana permitió aumentar la masa magra (+2,1 %) y la fuerza en deportistas de élite que entrenaban fuerza; con 1,4 % por semana la masa magra no cambió [Garthe 2011]. Rango recomendado para conservar músculo: 0,5-1 %/semana [Helms 2014].'},
+    standard:{label:'Estándar', rate:[0.7,1.0], cycle:null, refeed:0, src:['HELMS14'],
+      text:'Ritmo de ~0,5-1 % del peso por semana para conservar masa muscular durante la definición [Helms 2014].'},
+    fast:{label:'Rápido (con fecha límite)', rate:[1.0,1.4], cycle:null, refeed:0, src:['GARTHE11'], warn:true,
+      text:'Con ~1,4 % por semana se pierde peso antes, pero en deportistas de élite la masa magra no aumentó y la pérdida de grasa fue menor que con 0,7 % [Garthe 2011]. Úsalo solo si hay una fecha que lo exige y durante poco tiempo.'},
+    breaks:{label:'Con pausas de dieta (3 + 1)', rate:[0.5,1.0], cycle:[3,1], refeed:0, src:['PEOS21','HELMS14'],
+      text:'3 semanas de déficit y 1 semana en mantenimiento. En personas que entrenaban fuerza dio la misma pérdida de grasa y conservación de músculo que la dieta continua, con menos hambre [Peos 2021]. Tarda más en llegar al objetivo.'},
+    breaks2:{label:'Con pausas largas (2 + 2)', rate:[0.5,1.0], cycle:[2,2], refeed:0, src:['BYRNE18'],
+      text:'2 semanas de déficit y 2 en mantenimiento. En hombres con obesidad se perdió más grasa que con la dieta continua [Byrne 2018]; en otro ensayo de 12 meses no hubo diferencias. Casi duplica la duración.'},
+    refeeds:{label:'Con recargas (5 + 2 días)', rate:[0.5,1.0], cycle:null, refeed:2, src:['CAMPBELL20','HELMS14'],
+      text:'5 días de déficit y 2 días por semana en mantenimiento subiendo los hidratos. En un ensayo pequeño se conservó algo más de masa libre de grasa [Campbell 2020], pero un reanálisis lo limitó a la masa libre de grasa seca: evidencia débil. Útil sobre todo por adherencia.'}
+  };
+
+  global.JRGuides = {CUT_STRATEGIES, WEIGHT_RATES, SPORT_GROUPS, SPORTS, VOLUME, PROFILES, WEIGHT_CUT, SUPPLEMENTS, SUPPLEMENT_NOTE, DAYS, SOURCES};
+})(window);

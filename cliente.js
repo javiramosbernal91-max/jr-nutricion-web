@@ -1,0 +1,467 @@
+'use strict';
+/* JR Training Performance · Página del cliente
+   - Lee el plan del fragmento del enlace (#d=...), que nunca se envía al servidor que aloja la página.
+     Admite enlaces v1 (un solo día), v2 (días, horas, ayuno, comidas libres, recetas) y v3 (además, kcal por alimento
+     para compensar si te sales del plan, lista de la compra, revisión semanal y alternativa rápida).
+   - Guarda los registros de peso y perímetros solo en el localStorage de este navegador y muestra su evolución.
+   - Genera un mensaje con un código (JRREG.…) para que el cliente lo envíe a su entrenador.
+   Todo lo que llega en el enlace se trata como dato no confiable: se valida y se muestra como texto. */
+(function(){
+  const MEASURES = (window.JRProgress && JRProgress.MEASURES) || {waist:'Cintura', hip:'Cadera', chest:'Pecho', arm:'Brazo (relajado)', thigh:'Muslo', calf:'Gemelo'};
+  const LAST_PLAN_KEY = 'jr-cliente-ultimo-plan';
+  const $ = (s, r=document) => r.querySelector(s);
+  const el = (tag, props={}, children=[]) => { const n=document.createElement(tag); Object.assign(n, props); children.forEach(c=>{ if(c!==null&&c!==undefined) n.append(c); }); return n; };
+  const fmt1 = n => new Intl.NumberFormat('es-ES',{maximumFractionDigits:1}).format(n);
+  const str = (v, max=120) => String(v ?? '').slice(0, max);
+  const num = (v, min, max) => { const n=Number(v); return v!==null && v!=='' && v!==undefined && Number.isFinite(n) && n>=min && n<=max ? n : null; };
+  const hhmm = v => /^\d{2}:\d{2}$/.test(String(v||'')) ? String(v) : '';
+  const store = {
+    get(key, fallback){ try { const v=JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch(e){ return fallback; } },
+    set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } }
+  };
+  let plan = null, logKey = null, entries = [], offKey = null, offplan = [], toastTimer, activeDay = 0;
+  const CATS = new Set(['p','c','f','v','o','r']);
+  const CAT_NAMES = {p:'Proteínas', c:'Hidratos', f:'Grasas', v:'Frutas y verduras', o:'Otros', r:'Recetas'};
+  const DAYS = {MO:'lunes',TU:'martes',WE:'miércoles',TH:'jueves',FR:'viernes',SA:'sábado',SU:'domingo'};
+  const DOW = {SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
+
+  function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2800); }
+  function todayISO(){ const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
+  function dateES(iso){ const d=new Date(`${iso}T12:00:00`); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('es-ES'); }
+  function showError(msg){ const e=$('#error'); e.textContent=msg; e.classList.remove('hidden'); }
+
+  /* ---------- Validación del plan recibido ---------- */
+  /* item = [nombre, cantidad, unidad, kcal|null, categoría|null, ingredientes de receta|null] */
+  /* Medida casera [singular, plural, g o ml por unidad, entera]; en enlaces antiguos se busca por nombre en la base JR. */
+  const portion = (p, name) => { if(Array.isArray(p)&&p.length>=3){ const g=num(p[2],0.1,2000); const a=str(p[0],40), b=str(p[1],40); if(g!==null&&a) return [a, b||a, g, p[3]?1:0]; } const d=(window.JR_PORTIONS||{})[name]; return Array.isArray(d)?d:null; };
+  const sub = arr => Array.isArray(arr) ? arr.slice(0,30).map(x=>Array.isArray(x)?[str(x[0],100), num(x[1],0,5000), x[2]==='ml'?'ml':'g', CATS.has(x[3])?x[3]:'o', portion(x[4], str(x[0],100))]:null).filter(x=>x&&x[0]&&x[1]!==null) : null;
+  /* Enlace compacto (v4): reconstruye los alimentos de la base JR/BEDCA y las recetas de la biblioteca a partir de su código. */
+  const CC = c => ({protein:'p',carb:'c',fat:'f',fruitveg:'v'}[c]||'o');
+  let REF = null;
+  const refs = () => {
+    if(REF) return REF; const byName=new Map(), bedca=new Map(), rec=new Map();
+    (window.JR_BASE_FOODS||[]).forEach(f=>byName.set(f[0],{n:f[0],k:f[2],u:f[6]==='ml'?'ml':'g',c:CC(f[1])}));
+    (window.BEDCA_FOODS||[]).forEach(f=>{const o={n:f[1],k:f[3],u:'g',c:CC(f[2])};bedca.set(String(f[0]),o);if(!byName.has(f[1]))byName.set(f[1],o);});
+    (window.JR_RECIPES||[]).forEach(r=>rec.set(r.id,r));
+    return REF={byName,bedca,rec};
+  };
+  function recipeParts(id){
+    const R=refs().rec.get(id); if(!R) return null;
+    const parts=R.items.map(([n,g])=>{const f=refs().byName.get(n);return f?{f,g:Number(g)}:null;}); if(parts.some(x=>!x)) return null;
+    const total=parts.reduce((a,x)=>a+x.g,0); return {R,parts,total,kcal:parts.reduce((a,x)=>a+x.f.k*x.g/100,0)};
+  }
+  function expandRef(it){
+    if(!Array.isArray(it)||it.length!==2||typeof it[0]!=='string') return it;
+    const ref=it[0], q=Number(it[1]); if(!(q>0)) return null;
+    if(/^j\d+$/.test(ref)){const f=(window.JR_BASE_FOODS||[])[Number(ref.slice(1))-1]; if(!f) return null;
+      return [f[0], q, f[6]==='ml'?'ml':'g', Math.round(f[2]*q/100), CC(f[1]), null, (window.JR_PORTIONS||{})[f[0]]||null];}
+    if(/^b\d+$/.test(ref)){const f=refs().bedca.get(ref.slice(1)); if(!f) return null; return [f.n, q, 'g', Math.round(f.k*q/100), f.c, null, (window.JR_PORTIONS||{})[f.n]||null];}
+    if(/^r[\w-]+$/.test(ref)){const r=recipeParts(ref.slice(1)); if(!r) return null; const k=q/r.total;
+      return [`🍳 ${r.R.name} (receta)`, q, 'g', Math.round(r.kcal*k), 'r', r.parts.map(x=>[x.f.n, Math.round(x.g*k*(x.g*k<10?10:1))/(x.g*k<10?10:1), x.f.u, x.f.c, (window.JR_PORTIONS||{})[x.f.n]||null]), null];}
+    return it;
+  }
+  const items = arr => (Array.isArray(arr)?arr:[]).slice(0,30).map(expandRef).map(it=>Array.isArray(it)?[str(it[0],100), num(it[1],0,5000), it[2]==='ml'?'ml':'g', num(it[3],0,20000), CATS.has(it[4])?it[4]:null, sub(it[5]), portion(it[6], str(it[0],100))]:null).filter(it=>it&&it[0]&&it[1]!==null);
+  const ptext = (spec, qty) => window.JRPortionText ? window.JRPortionText(spec, qty) : '';
+  const qtyTxt = (qty, unit, spec) => { const p=ptext(spec, qty); return `${fmt1(qty)} ${unit}${p?` · ${p}`:''}`; };
+  const meal = m => ({ n:str(m?.n,40)||'Comida', h:hhmm(m?.h), s:Number.isInteger(m?.s)?m.s:0,
+    o:(Array.isArray(m?.o)?m.o:[]).slice(0,6).map(o=>({ i:items(o?.i), t:Array.isArray(o?.t)?o.t.map(x=>num(x,0,20000)):null, q:o?.q===1, n:str(o?.n,80) })) });
+  function sanitizePlan(d){
+    if(!d || d.t!=='plan' || !d.c || typeof d.c.id!=='string') return null;
+    let days;
+    if(d.v===1 && Array.isArray(d.m)) days=[{l:'', m:d.m.slice(0,12).map(meal)}];
+    else if((d.v===2||d.v===3||d.v===4) && Array.isArray(d.d)) days=d.d.slice(0,3).map(x=>({l:str(x?.l,40), k:Array.isArray(x?.k)?x.k.map(v=>num(v,0,20000)):null, m:(Array.isArray(x?.m)?x.m:[]).slice(0,12).map(meal)}));
+    else return null;
+    if(!days.length) return null;
+    return {
+      coach:{n:str(d.coach?.n,60)||'Tu entrenador', ph:str(d.coach?.ph,15).replace(/\D/g,'')},
+      c:{id:str(d.c.id,60), tok:str(d.c.tok,40), n:str(d.c.n,40)},
+      p:{n:str(d.p?.n,90)||'Plan nutricional', no:str(d.p?.no,400), d:str(d.p?.d,10), u:str(d.p?.u,10)},
+      ms:(Array.isArray(d.ms)?d.ms:[]).filter(k=>MEASURES[k]),
+      mx:d.mx===1, days,
+      cfg:{cp:[0,50,100].includes(d.cfg?.cp)?d.cfg.cp:50, rd:DAYS[d.cfg?.rd]?d.cfg.rd:'MO', rt:hhmm(d.cfg?.rt)||'09:00', au:/^(https:\/\/[^\s#]+|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s#]*)$/.test(String(d.cfg?.au||''))?String(d.cfg.au).slice(0,200):''},
+      // Historial que tiene el entrenador (solo para la gráfica): [id, fecha, peso, perímetros]
+      h:Array.isArray(d.hc)&&/^\d{4}-\d{2}-\d{2}$/.test(String(d.hc[0]))&&Array.isArray(d.hc[1])
+        ? d.hc[1].slice(-200).map(x=>{if(!Array.isArray(x))return null;const day=new Date(Date.parse(`${d.hc[0]}T00:00:00Z`)+Number(x[0])*86400000);if(Number.isNaN(day.getTime()))return null;const ds=day.toISOString().slice(0,10);
+            return {i:`d:${ds}`, d:ds, w:x[1]===null?null:num(Number(x[1])/10,30,350), m:(x[2]&&typeof x[2]==='object')?Object.fromEntries(Object.keys(MEASURES).map(k=>[k,num(x[2][k],20,250)]).filter(([,v])=>v!==null)):{}, fromPlan:true};}).filter(x=>x&&(x.w!==null||Object.keys(x.m).length))
+        : (Array.isArray(d.h)?d.h:[]).slice(-200).map(x=>Array.isArray(x)&&/^\d{4}-\d{2}-\d{2}$/.test(String(x[1]))?{i:str(x[0],50), d:String(x[1]), w:num(x[2],30,350), m:(x[3]&&typeof x[3]==='object')?Object.fromEntries(Object.keys(MEASURES).map(k=>[k,num(x[3][k],20,250)]).filter(([,v])=>v!==null)):{}, fromPlan:true}:null).filter(x=>x&&x.i&&(x.w!==null||Object.keys(x.m).length)),
+      f:d.f&&typeof d.f==='object'?{l:str(d.f.l,60), s:hhmm(d.f.s), e:hhmm(d.f.e), no:str(d.f.no,200)}:null,
+      fm:(Array.isArray(d.fm)?d.fm:[]).slice(0,10).map(x=>({n:str(x?.n,50)||'Comida libre', w:str(x?.w,60), x:Math.min(7,Math.max(1,Math.round(Number(x?.x))||1)), r:str(x?.r,40), no:str(x?.no,200)})),
+      sp:(Array.isArray(d.sp)?d.sp:[]).slice(0,20).map(x=>({n:str(x?.n,90), a:num(x?.a,0,5000), u:str(x?.u,10), t:str(x?.t,140), d:str(x?.d,40), no:str(x?.no,200)})).filter(x=>x.n),
+      cut:(d.cut&&num(d.cut.c,30,200)!==null&&!Number.isNaN(new Date(d.cut.w).getTime()))?{c:num(d.cut.c,30,200), w:str(d.cut.w,16), f:str(d.cut.f,16)}:null,
+      rc:(Array.isArray(d.rc)?d.rc:[]).slice(0,20).map(r=>{
+        if(r&&typeof r.r==='string'){const x=recipeParts(r.r); const g=num(r.g,1,5000); if(!x||g===null) return null; const k=g/x.total;
+          r={n:`${x.R.name} · ${Math.round(g)} g`, i:x.parts.map(p=>[p.f.n, Math.round(p.g*k*(p.g*k<10?10:1))/(p.g*k<10?10:1), p.f.u]), no:`≈ ${fmt1(g/x.total)} ración(es) · En: ${str(r.w,300)}\nIngredientes pesados en crudo.\n${x.R.steps.map((t,j)=>`${j+1}. ${t}`).join('\n')}`};}
+        return r;}).filter(Boolean).map(r=>({n:str(r?.n,100), i:items(r?.i), w:num(r?.w,1,20000), po:num(r?.po,1,50), no:str(r?.no,1000)})).filter(r=>r.n)
+    };
+  }
+
+  async function loadPlan(){
+    const params = new URLSearchParams(location.hash.slice(1));
+    let code = params.get(JRCodec.PLAN_PARAM);
+    if(!code){ code = store.get(LAST_PLAN_KEY, null); }
+    if(!code){ showError('No se ha encontrado ningún plan. Abre el enlace completo que te ha enviado tu entrenador.'); return false; }
+    try { plan = sanitizePlan(await JRCodec.decode(code)); } catch(e){ plan = null; }
+    if(!plan){ showError('El enlace está incompleto o dañado. Pide a tu entrenador que te lo envíe de nuevo y ábrelo completo.'); return false; }
+    store.set(LAST_PLAN_KEY, code);
+    logKey = `jr-cliente-registros-${plan.c.id}`;
+    entries = (store.get(logKey, []) || []).filter(e=>e && /^\d{4}-\d{2}-\d{2}$/.test(e.d));
+    offKey = `jr-cliente-fuera-${plan.c.id}`;
+    offplan = (store.get(offKey, []) || []).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.d));
+    return true;
+  }
+
+  /* ---------- Plan ---------- */
+  function renderHeader(){
+    $('#coach-name').textContent = plan.coach.n;
+    $('#hello').textContent = plan.c.n ? `Hola, ${plan.c.n}` : 'Tu plan nutricional';
+    $('#plan-meta').textContent = `${plan.p.n}${plan.p.u?` · actualizado el ${dateES(plan.p.u)}`:''}`;
+    document.title = `${plan.p.n} · ${plan.coach.n}`;
+    if(plan.p.no){ const n=$('#plan-notes'); n.textContent=''; n.append(el('strong',{textContent:'Notas: '}), plan.p.no); n.classList.remove('hidden'); }
+    if(plan.f && plan.f.s && plan.f.e){
+      const box=$('#fasting'); box.textContent='';
+      box.append(el('strong',{textContent:`⏱ Ayuno intermitente · ${plan.f.l}`}), el('p',{textContent:`Come entre las ${plan.f.s} y las ${plan.f.e}. Fuera de ese horario, solo bebidas sin calorías.`}));
+      if(plan.f.no) box.append(el('p',{textContent:plan.f.no}));
+      box.classList.remove('hidden');
+    }
+  }
+  function mealCard(m){
+    const card = el('article',{className:'meal'});
+    card.append(el('div',{className:'meal-head'},[el('h3',{textContent:m.n}), m.h?el('span',{className:'time',textContent:m.h}):null]));
+    if(!m.o.length) return card;
+    const selected = Math.min(Math.max(m.s,0), m.o.length-1);
+    const chips = el('div',{className:'chips',role:'group'}); chips.setAttribute('aria-label',`Opciones de ${m.n}`);
+    const panels = m.o.map((o, oi)=>{
+      const name = o.q ? '⚡ Rápida' : `Opción ${oi+1}`;
+      const panel = el('div',{className:'option'+(oi===selected?'':' hidden')}); panel.dataset.label = `${name}${o.q?' (sin cocinar / para llevar)':''}${oi===selected?' · Recomendada':''}`;
+      if(o.q) panel.append(el('p',{className:'quick-hint',textContent:'Opción rápida: sin cocinar o para llevar, con los mismos objetivos.'}));
+      if(o.n) panel.append(el('p',{className:'dish-name',textContent:`🍽 ${o.n}`}));
+      const ul = el('ul'); o.i.forEach(([name, qty, unit, , , , spec])=> ul.append(el('li',{},[el('span',{textContent:name}), el('span',{className:'qty',textContent:qtyTxt(qty, unit, spec)})])));
+      panel.append(ul);
+      if(plan.mx && o.t && o.t.every(x=>x!==null)) panel.append(el('div',{className:'totals',textContent:`${fmt1(o.t[0])} kcal · Proteína ${fmt1(o.t[1])} g · Hidratos ${fmt1(o.t[2])} g · Grasas ${fmt1(o.t[3])} g`}));
+      const chip = el('button',{type:'button',className:'chip'+(oi===selected?' active':'')+(o.q?' quick':''),textContent:`${name}${oi===selected?' ★':''}`});
+      chip.setAttribute('aria-pressed', String(oi===selected));
+      chip.addEventListener('click',()=>{ panels.forEach((p,i)=>p.classList.toggle('hidden',i!==oi)); [...chips.children].forEach((c,i)=>{ c.classList.toggle('active',i===oi); c.setAttribute('aria-pressed',String(i===oi)); }); });
+      chips.append(chip); return panel;
+    });
+    card.append(chips, ...panels);
+    return card;
+  }
+  function renderMeals(){
+    const wrap = $('#meals'); wrap.textContent='';
+    plan.days.forEach((day, di)=>{
+      const block = el('div',{className:'day-block'+(di===activeDay?'':' hidden')});
+      if(day.l) block.append(el('h2',{className:'day-title',textContent:day.l}));
+      day.m.forEach(m=>block.append(mealCard(m)));
+      wrap.append(block);
+    });
+    const sw = $('#day-switch');
+    if(plan.days.length>1){
+      sw.textContent='';
+      plan.days.forEach((day, di)=>{
+        const b = el('button',{type:'button',className:'day-btn'+(di===activeDay?' active':'')},[day.l||`Día ${di+1}`, el('small',{textContent:`${day.m.length} comidas`})]);
+        b.setAttribute('aria-pressed', String(di===activeDay));
+        b.addEventListener('click',()=>{ activeDay=di; [...sw.children].forEach((c,i)=>{ c.classList.toggle('active',i===di); c.setAttribute('aria-pressed',String(i===di)); }); [...wrap.children].forEach((blk,i)=>blk.classList.toggle('hidden',i!==di)); });
+        sw.append(b);
+      });
+      sw.classList.remove('hidden');
+    }
+  }
+  function renderExtras(){
+    const free = $('#free-meals'); free.textContent='';
+    plan.fm.forEach(f=>{
+      const card = el('div',{className:'card free'},[el('h3',{textContent:`🍕 ${f.n}`}), el('p',{textContent:[f.w, `${f.x} ${f.x>1?'veces':'vez'} por semana`, f.r?`en lugar de ${f.r}`:''].filter(Boolean).join(' · ')})]);
+      if(f.no) card.append(el('p',{textContent:f.no}));
+      free.append(card);
+    });
+    const sb = $('#supplements'); sb.textContent='';
+    if(plan.sp.length){
+      const card = el('div',{className:'card supp-card'},[el('h3',{textContent:'💊 Suplementación'})]);
+      const ul = el('ul',{className:'supp-list'});
+      plan.sp.forEach(x=>{ const li=el('li'); li.append(el('strong',{textContent:x.n}), x.a!==null?el('span',{className:'qty',textContent:` ${fmt1(x.a)} ${x.u}`}):null);
+        const meta=[x.t,x.d].filter(Boolean).join(' · '); if(meta) li.append(el('small',{textContent:meta})); if(x.no) li.append(el('small',{textContent:x.no})); ul.append(li); });
+      card.append(ul, el('p',{className:'fine',textContent:'Pauta de tu entrenador. Usa productos de calidad y, si compites con controles antidopaje, con certificación de terceros. Consulta si tienes alguna condición de salud.'}));
+      sb.append(card);
+    }
+    const rc = $('#recipes'); rc.textContent='';
+    plan.rc.forEach(r=>{
+      const d = el('details',{className:'card recipe'}); d.append(el('summary',{textContent:`🍳 Receta: ${r.n}`}));
+      const ul = el('ul'); r.i.forEach(([n,q,u])=>ul.append(el('li',{textContent:`${n}: ${fmt1(q)} ${u}`}))); d.append(ul);
+      if(r.w) d.append(el('p',{textContent:`Peso final cocinado: ${fmt1(r.w)} g${r.po?` · ${r.po} raciones`:''}`}));
+      if(r.no) d.append(el('p',{textContent:r.no}));
+      rc.append(d);
+    });
+  }
+
+  /* ---------- Registro y progreso ---------- */
+  function renderMeasureFields(){
+    const box = $('#measure-fields'); box.textContent='';
+    plan.ms.forEach(k=>{
+      const input = el('input',{type:'text',name:`m_${k}`,placeholder:'cm',autocomplete:'off'}); input.inputMode='decimal';
+      box.append(el('label',{className:'field'},[el('span',{textContent:`${MEASURES[k]} (cm)`}), input]));
+    });
+    if(!plan.ms.length) box.classList.add('hidden');
+    if(window.JRProgress) JRProgress.renderGuide($('#guide'), plan.ms);
+  }
+  function renderProgress(){
+    // La gráfica une lo guardado en este móvil con el historial que ya tiene el entrenador (sin duplicar).
+    const ids=new Set(entries.map(e=>e.i)), days=new Set(entries.map(e=>e.d)); const all=[...entries, ...(plan.h||[]).filter(x=>!ids.has(x.i)&&!(x.fromPlan&&String(x.i).startsWith('d:')&&days.has(x.d)))];
+    if(window.JRProgress) JRProgress.renderProgress($('#progress'), all, {emptyClass:'fine', refLines: plan.cut?[{v:plan.cut.c,label:`${fmt1(plan.cut.c)} kg`}]:[]});
+  }
+  const fmtWhen = t => new Date(t).toLocaleString('es-ES',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+  function renderCut(){
+    const W = window.JRGuides && JRGuides.WEIGHT_CUT; if(!plan.cut || !W) return;
+    $('#cut-fields').classList.remove('hidden');
+    W.urine.forEach(([v,l])=>$('#urine-select').append(el('option',{value:String(v),textContent:`${v} · ${l}`})));
+    W.feelings.forEach(([v,l])=>$('#feel-select').append(el('option',{value:String(v),textContent:l})));
+    const card = $('#cut-card'); card.textContent=''; card.classList.remove('hidden');
+    const wi = new Date(plan.cut.w).getTime(); const hours = Math.round((wi-Date.now())/3600000);
+    card.append(el('h2',{textContent:`🥊 Corte de peso · categoría ${fmt1(plan.cut.c)} kg`}));
+    card.append(el('p',{textContent:`Pesaje: ${fmtWhen(wi)}${hours>0?` (faltan ${hours>48?`${Math.round(hours/24)} días`:`${hours} h`})`:''}${plan.cut.f?` · Combate: ${fmtWhen(new Date(plan.cut.f).getTime())}`:''}`}));
+    const grid = el('div',{className:'cut-ref'});
+    W.limits.forEach(l=>{ const at=wi-l.h*3600000; grid.append(el('div',{className:at<Date.now()?'past':''},[el('span',{textContent:`${l.h} h antes · ${new Date(at).toLocaleString('es-ES',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`}), el('strong',{textContent:`≤ ${fmt1(plan.cut.c/(1-l.pct/100))} kg`})])); });
+    card.append(el('p',{className:'fine',textContent:'Pesos de referencia: no estar por encima de estas cifras en cada momento. Pésate por la mañana y por la noche y apunta la hora, el color de la orina y cómo te encuentras.'}), grid);
+    const alarm = el('div',{className:'alarm'},[el('strong',{textContent:'Si notas algo de esto, para y avisa a tu entrenador o busca atención médica:'})]);
+    const ul = el('ul'); W.redFlags.forEach(x=>ul.append(el('li',{textContent:x}))); alarm.append(ul, el('p',{textContent:'Nunca tomes diuréticos ni laxantes. Haz la pérdida de agua solo con supervisión.'}));
+    card.append(alarm);
+  }
+  function renderHistory(){
+    const box = $('#history'); box.textContent='';
+    if(!entries.length){ box.append(el('p',{className:'fine',textContent:'Todavía no has guardado ningún registro. Ve a «Medirme» para añadir el primero.'})); return; }
+    const keys = Object.keys(MEASURES).filter(k=>entries.some(e=>e.m && typeof e.m[k]==='number'));
+    const head = el('tr',{},[el('th',{textContent:'Fecha'}), el('th',{textContent:'Peso'}), ...keys.map(k=>el('th',{textContent:MEASURES[k]})), el('th',{textContent:''})]);
+    const body = el('tbody');
+    [...entries].sort((a,b)=>b.d.localeCompare(a.d)).forEach(e=>{
+      const del = el('button',{type:'button',className:'del',textContent:'×',title:'Eliminar registro'}); del.setAttribute('aria-label',`Eliminar registro del ${dateES(e.d)}`);
+      del.addEventListener('click',()=>{ if(!confirm('¿Eliminar este registro de tu móvil? Si ya lo enviaste, tu entrenador lo conservará.')) return; entries=entries.filter(x=>x.i!==e.i); save(); refreshLog(); });
+      const dateCell = el('td',{},[dateES(e.d)]); if(e.sent) dateCell.append(' ', el('span',{className:'sent',textContent:'✓ enviado'}));
+      body.append(el('tr',{},[dateCell, el('td',{textContent:typeof e.w==='number'?`${fmt1(e.w)} kg`:'—'}), ...keys.map(k=>el('td',{textContent:typeof e.m?.[k]==='number'?`${fmt1(e.m[k])} cm`:'—'})), el('td',{},[del])]));
+    });
+    box.append(el('div',{className:'table-wrap'},[el('table',{},[el('thead',{},[head]), body])]));
+  }
+  function refreshLog(){ renderProgress(); renderHistory(); updateSend(); renderReview(); }
+  function save(){ if(!store.set(logKey, entries)) toast('No se ha podido guardar en este navegador. Comprueba que no estás en modo privado.'); }
+
+  async function buildMessage(){
+    const payload = {v:1, t:'log', c:{id:plan.c.id, tok:plan.c.tok, n:plan.c.n}, e:entries.map(e=>({i:e.i, d:e.d, t:e.t||'', w:e.w, m:e.m, u:e.u??null, fe:e.fe??null, q:e.q||null, n:e.n})),
+      x:offplan.map(x=>({i:x.i, d:x.d, m:x.m, f:x.f, k:x.k, e:x.e, a:x.a}))};
+    const code = JRCodec.LOG_PREFIX + await JRCodec.encode(payload);
+    const head = `Registro de ${plan.c.n || 'tu cliente'} (${entries.length} medición/es${offplan.length?`, ${offplan.length} comida/s fuera del plan`:''}) para ${plan.coach.n}.`;
+    // Con la dirección de la app del entrenador, el mensaje lleva un enlace que la abre con el registro listo para importar.
+    return plan.cfg.au ? `${head}\n👉 Entrenador, toca para importarlo: ${plan.cfg.au}#${code}` : `${head} Pega este mensaje en «Importar registro»:\n${code}`;
+  }
+  async function updateSend(){
+    const has = entries.length>0 || offplan.length>0;
+    ['#send-whatsapp','#send-share','#send-copy'].forEach(s=>{ $(s).classList.toggle('disabled-link',!has); $(s).setAttribute('aria-disabled',String(!has)); });
+    const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length;
+    $('#send-status').textContent = !has ? 'Guarda al menos un registro para poder enviarlo.' : (pending ? `Tienes ${pending} registro(s) sin enviar. Se enviarán todos los guardados; tu entrenador no recibirá duplicados.` : 'Todos tus registros están enviados. Puedes reenviarlos si te lo pide tu entrenador.');
+    if(!has){ $('#send-whatsapp').href='#'; return; }
+    const msg = await buildMessage();
+    $('#send-whatsapp').href = `https://wa.me/${plan.coach.ph}?text=${encodeURIComponent(msg)}`;
+    $('#send-text').value = msg;
+    $('#send-share').classList.toggle('hidden', typeof navigator.share!=='function');
+  }
+  function markSent(){ entries.forEach(e=>{ e.sent=true; }); offplan.forEach(x=>{ x.sent=true; }); save(); store.set(offKey, offplan); refreshLog(); }
+
+  function bind(){
+    document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{
+      document.querySelectorAll('.tab').forEach(t=>{ const on=t===tab; t.classList.toggle('active',on); if(on) t.setAttribute('aria-current','page'); else t.removeAttribute('aria-current'); });
+      ['plan','progress','log'].forEach(id=>$(`#tab-${id}`).classList.toggle('hidden', tab.dataset.tab!==id));
+      if(tab.dataset.tab==='progress') renderProgress();
+    }));
+    $('#print-plan').addEventListener('click',()=>window.print());
+    const form = $('#log-form'); form.date.value = todayISO(); form.date.max = todayISO(); if(plan.cut) form.time.value = new Date().toTimeString().slice(0,5);
+    form.addEventListener('submit', ev=>{
+      ev.preventDefault();
+      const fd = new FormData(form); const date = String(fd.get('date')||'');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ toast('Indica la fecha.'); return; }
+      const wRaw = String(fd.get('weight')||'').replace(',','.').trim(); const w = wRaw==='' ? null : num(wRaw,30,350);
+      if(wRaw!=='' && w===null){ toast('Revisa el peso: debe estar entre 30 y 350 kg.'); return; }
+      const m = {};
+      for(const k of plan.ms){ const raw=String(fd.get(`m_${k}`)||'').replace(',','.').trim(); if(raw==='') continue; const v=num(raw,20,250); if(v===null){ toast(`Revisa ${MEASURES[k].toLowerCase()}: entre 20 y 250 cm.`); return; } m[k]=v; }
+      const q = {}; ['e','h','s','c'].forEach(k=>{ const v=Number(fd.get(`q_${k}`)); if(Number.isInteger(v)&&v>=1&&v<=5) q[k]=v; });
+      if(w===null && !Object.keys(m).length && !Object.keys(q).length){ toast('Introduce al menos el peso, un perímetro o el check-in.'); return; }
+      const rnd = new Uint8Array(6); crypto.getRandomValues(rnd);
+      const t = /^\d{2}:\d{2}$/.test(String(fd.get('time')||'')) ? String(fd.get('time')) : '';
+      const u = fd.get('urine') ? Number(fd.get('urine')) : null; const fe = fd.get('feel') ? Number(fd.get('feel')) : null;
+      entries.push({i:`${Date.now().toString(36)}${[...rnd].map(b=>b.toString(36)).join('')}`.slice(0,24), d:date, t, w, m, u, fe, q:Object.keys(q).length?q:null, n:str(fd.get('note'),120).trim()});
+      const alarm = (u>=7 || fe===1);
+      save(); form.reset(); form.date.value=todayISO(); if(plan.cut) form.time.value = new Date().toTimeString().slice(0,5); refreshLog(); toast(alarm ? '⚠ Orina muy oscura o te encuentras muy mal: para el corte y avisa a tu entrenador.' : 'Registro guardado. Ahora pulsa «Enviar por WhatsApp» 👇');
+      // Lleva directamente al botón de enviar, resaltado.
+      const sc=$('#send-whatsapp').closest('.card'); if(sc){ sc.classList.add('send-highlight'); sc.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>sc.classList.remove('send-highlight'),6000); }
+    });
+    $('#send-whatsapp').addEventListener('click', ev=>{ if(!entries.length && !offplan.length){ ev.preventDefault(); return; } setTimeout(markSent, 300); });
+    $('#send-share').addEventListener('click', async ()=>{ if(!entries.length && !offplan.length) return; try { await navigator.share({text:await buildMessage()}); markSent(); } catch(e){ /* cancelado */ } });
+    $('#send-copy').addEventListener('click', async ()=>{
+      if(!entries.length && !offplan.length) return; const text = await buildMessage(); const area=$('#send-text');
+      try { await navigator.clipboard.writeText(text); toast('Mensaje copiado. Pégalo en el chat con tu entrenador.'); markSent(); }
+      catch(e){ area.classList.remove('hidden'); area.focus(); area.select(); toast('Copia el texto seleccionado y envíaselo a tu entrenador.'); }
+    });
+  }
+
+  /* ================= REVISIÓN SEMANAL ================= */
+  function lastEntryDays(){
+    const withData = entries.filter(e=>e.w!==null||Object.keys(e.m||{}).length);
+    if(!withData.length) return null;
+    const last = withData.map(e=>e.d).sort().at(-1);
+    return Math.max(0, Math.round((Date.parse(`${todayISO()}T00:00:00Z`)-Date.parse(`${last}T00:00:00Z`))/86400000));
+  }
+  function reviewDue(){
+    const days = lastEntryDays(); if(days===null) return true;
+    const isDay = new Date().getDay()===DOW[plan.cfg.rd];
+    return days>=7 || (isDay && days>0);
+  }
+  function renderReview(){
+    const card=$('#review-card'); if(!card) return; card.textContent='';
+    const due=reviewDue(); const days=lastEntryDays();
+    card.classList.toggle('due',due);
+    card.append(el('h2',{textContent:due?'⏰ Te toca tu revisión semanal':'📅 Revisión semanal'}),
+      el('p',{textContent:`Tu entrenador te pide pesarte y medirte cada ${DAYS[plan.cfg.rd]} a las ${plan.cfg.rt}. ${days===null?'Aún no has hecho ninguna.':days===0?'Hoy ya has registrado.':`Tu último registro fue hace ${days} día${days===1?'':'s'}.`}`}));
+    const btn=el('button',{type:'button',className:'btn',textContent:'📅 Añadir alarma semanal a mi calendario'}); btn.addEventListener('click',downloadReminder);
+    card.append(el('div',{className:'actions'},[btn]), el('p',{className:'fine',textContent:'Se descarga un evento que se repite cada semana con aviso; ábrelo y pulsa «Añadir» en el calendario de tu móvil.'}));
+    const banner=$('#review-banner'); banner.classList.toggle('hidden',!due); banner.textContent='';
+    if(due){ const go=el('button',{type:'button',className:'btn btn-primary',textContent:'Ir a medirme'}); go.addEventListener('click',()=>document.querySelector('.tab[data-tab=log]').click());
+      banner.append(el('span',{textContent:'⏰ Te toca tu revisión semanal: peso, medidas y cómo ha ido la semana.'}), go); }
+  }
+  function downloadReminder(){
+    const p2=n=>String(n).padStart(2,'0'); const [hh,mm]=plan.cfg.rt.split(':').map(Number);
+    const d=new Date(); d.setHours(hh,mm,0,0); let diff=(DOW[plan.cfg.rd]-d.getDay()+7)%7; if(diff===0&&d<new Date()) diff=7; d.setDate(d.getDate()+diff);
+    const start=`${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}T${p2(hh)}${p2(mm)}00`;
+    const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
+    const esc=t=>String(t).replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
+    const enc=new TextEncoder();
+    const fold=line=>{ const out=[]; let cur=''; for(const ch of line){ if(enc.encode(cur+ch).length>73){ out.push(cur); cur=' '+ch; } else cur+=ch; } out.push(cur); return out.join('\r\n'); };
+    const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//JR Training Performance//Nutricion//ES','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',
+      `UID:jr-revision-${plan.c.id}@jr-training-performance`,`DTSTAMP:${stamp}`,`DTSTART:${start}`,'DURATION:PT15M',`RRULE:FREQ=WEEKLY;BYDAY=${plan.cfg.rd}`,
+      `SUMMARY:${esc('Revisión semanal JR: peso y medidas')}`,
+      `DESCRIPTION:${esc(`Pésate en ayunas, mide tus perímetros, responde el check-in y envía el registro a ${plan.coach.n} desde tu enlace:\n${location.href}`)}`,
+      'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${esc('Revisión semanal JR')}`,'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
+    const blob=new Blob([lines.map(fold).join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'});
+    const a=el('a',{href:URL.createObjectURL(blob),download:'revision-semanal-jr.ics'}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    toast('Recordatorio descargado: ábrelo y añádelo a tu calendario.');
+  }
+
+  /* ================= BASE DE ALIMENTOS (para registrar lo comido) ================= */
+  let foodIndex=null;
+  function foods(){
+    if(foodIndex) return foodIndex;
+    foodIndex=new Map();
+    const cc=c=>({protein:'p',carb:'c',fat:'f',fruitveg:'v'}[c]||'o');
+    (window.JR_BASE_FOODS||[]).forEach(f=>foodIndex.set(f[0],{kcal:f[2],p:f[3],c:f[4],f:f[5],unit:f[6]==='ml'?'ml':'g',cat:cc(f[1])}));
+    (window.BEDCA_FOODS||[]).forEach(f=>{ const label=foodIndex.has(f[1])?`${f[1]} · BEDCA`:f[1]; foodIndex.set(label,{kcal:f[3],p:f[4],c:f[5],f:f[6],unit:'g',cat:cc(f[2])}); });
+    const dl=el('datalist',{id:'food-list'}); [...foodIndex.keys()].forEach(n=>dl.append(el('option',{value:n}))); document.body.append(dl);
+    return foodIndex;
+  }
+  const planReady = () => plan.days.every(d=>d.m.every(m=>m.o.every(o=>o.i.every(x=>x[3]!==null&&x[4]!==null))));
+  /* Enlaces de versiones anteriores (sin kcal ni tipo por alimento): se completan buscando el nombre en la base JR/BEDCA.
+     Lo que no se encuentra (recetas propias, marcas) queda sin calcular y no se ajusta. */
+  function enrichOldPlan(){
+    if(planReady()) return; const F=foods();
+    plan.days.forEach(d=>d.m.forEach(m=>m.o.forEach(o=>o.i.forEach(x=>{ const info=F.get(x[0]); if(!info) return;
+      if(x[3]===null) x[3]=Math.round(info.kcal*x[1]/100); if(x[4]===null) x[4]=info.cat; }))));
+  }
+  const oldLinkNote = () => el('p',{className:'notes',textContent:'Tu enlace es de una versión anterior y algunos alimentos no se han podido calcular (no se ajustan). Para que todo funcione, pide a tu entrenador el enlace nuevo de tu plan.'});
+
+  /* ================= ME HE SALIDO DEL PLAN ================= */
+  const round5 = g => Math.max(0, Math.round(g/5)*5);
+  function openOffplan(){
+    const box=$('#offplan'); box.textContent=''; box.classList.remove('hidden'); $('#shop').classList.add('hidden');
+    box.append(el('h3',{textContent:'🍔 Me he salido del plan'}), el('p',{className:'fine',textContent:'Apunta lo que has comido y te propongo cómo seguir el resto del día. Un desliz no estropea tu progreso: cuenta lo que haces la mayoría de los días.'}));
+    enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
+    let di=activeDay; const daySel=el('select',{'aria-label':'Tipo de día'}); plan.days.forEach((d,i)=>daySel.append(el('option',{value:String(i),textContent:d.l||'Hoy',selected:i===di})));
+    const mealSel=el('select',{'aria-label':'Comida que has cambiado'}); const doneBox=el('div',{className:'done-list'});
+    const fillMeals=()=>{ mealSel.textContent=''; plan.days[di].m.forEach((m,i)=>mealSel.append(el('option',{value:String(i),textContent:`${m.n}${m.h?` (${m.h})`:''}`}))); mealSel.append(el('option',{value:'extra',textContent:'Algo extra (además del plan)'})); fillDone(); };
+    const fillDone=()=>{ doneBox.textContent=''; const rep=mealSel.value; plan.days[di].m.forEach((m,i)=>{ if(String(i)===rep) return; const cb=el('input',{type:'checkbox',value:String(i),checked:rep!=='extra'&&i<Number(rep)}); doneBox.append(el('label',{className:'check'},[cb,` ${m.n}`])); }); };
+    daySel.addEventListener('change',()=>{ di=Number(daySel.value); fillMeals(); }); mealSel.addEventListener('change',fillDone);
+    const rows=el('div',{className:'eat-rows'});
+    const addRow=()=>{ const name=el('input',{type:'text',placeholder:'Escribe y elige el alimento…',autocomplete:'off'}); name.setAttribute('list','food-list'); name.setAttribute('aria-label','Alimento');
+      const g=el('input',{type:'text',placeholder:'g',autocomplete:'off'}); g.inputMode='decimal'; g.setAttribute('aria-label','Cantidad en gramos o ml');
+      const x=el('button',{type:'button',className:'del',textContent:'×'}); x.setAttribute('aria-label','Quitar'); x.addEventListener('click',()=>{ row.remove(); if(!rows.children.length) addRow(); });
+      const row=el('div',{className:'eat-row'},[name,g,x]); rows.append(row); };
+    addRow();
+    const add=el('button',{type:'button',className:'btn',textContent:'＋ Otro alimento'}); add.addEventListener('click',addRow);
+    const calc=el('button',{type:'button',className:'btn btn-primary',textContent:'Calcular ajuste'}); const result=el('div',{className:'offplan-result'});
+    calc.addEventListener('click',()=>compute(di,mealSel.value,[...doneBox.querySelectorAll('input:checked')].map(c=>Number(c.value)),rows,result));
+    if(plan.days.length>1) box.append(el('label',{className:'field'},[el('span',{textContent:'¿Qué tipo de día es hoy?'}),daySel]));
+    box.append(el('label',{className:'field'},[el('span',{textContent:'¿Qué comida has cambiado?'}),mealSel]),
+      el('div',{className:'field'},[el('span',{textContent:'Comidas que ya has hecho hoy según el plan'}),doneBox]),
+      el('div',{className:'field'},[el('span',{textContent:'¿Qué has comido? (aprox. en gramos; si no lo sabes, estima)'}),rows]),
+      el('div',{className:'actions'},[add,calc]), result);
+    fillMeals();
+  }
+  function compute(di,rep,done,rows,result){
+    const F=foods(); const eaten={kcal:0,p:0,c:0,f:0}; const list=[]; let bad=false;
+    rows.querySelectorAll('.eat-row').forEach(r=>{ const [n,g]=r.querySelectorAll('input'); const name=n.value.trim(); if(!name) return; const info=F.get(name); const grams=num(String(g.value).replace(',','.'),1,5000);
+      if(!info||grams===null){ bad=true; return; } const k=grams/100; eaten.kcal+=info.kcal*k; eaten.p+=info.p*k; eaten.c+=info.c*k; eaten.f+=info.f*k; list.push(`${name} ${fmt1(grams)} ${info.unit}`); });
+    result.textContent='';
+    if(bad){ result.append(el('p',{className:'notes',textContent:'Revisa los alimentos: elígelos de la lista que aparece al escribir y pon la cantidad en gramos.'})); return; }
+    if(!list.length){ result.append(el('p',{className:'notes',textContent:'Añade al menos un alimento.'})); return; }
+    const day=plan.days[di]; const rec=m=>m.o[Math.min(Math.max(m.s,0),m.o.length-1)];
+    const kcalOf=o=>o.t&&o.t[0]!=null?o.t[0]:o.i.reduce((a,x)=>a+(x[3]||0),0);
+    const planned = rep==='extra'?0:kcalOf(rec(day.m[Number(rep)]));
+    const excess = Math.round(eaten.kcal-planned);
+    const remaining = day.m.map((m,i)=>({m,i})).filter(({i})=>String(i)!==rep && !done.includes(i));
+    let cut=0; const lines=[];
+    result.append(el('p',{className:'offplan-sum',textContent:`Has comido ≈ ${Math.round(eaten.kcal)} kcal${rep==='extra'?' extra':` en lugar de ≈ ${Math.round(planned)} kcal previstas`}: ${excess>0?'+':''}${excess} kcal.`}));
+    if(excess<=50){ result.append(el('p',{textContent:excess<0?'Has comido menos de lo previsto: sigue el plan con normalidad, no hace falta añadir nada.':'La diferencia es pequeña: sigue el plan con normalidad.'})); }
+    else if(plan.cfg.cp===0){ result.append(el('p',{textContent:'Tu entrenador prefiere que no compenses: sigue el plan con normalidad. Guárdalo para que lo sepa.'})); }
+    else if(!remaining.length){ result.append(el('p',{textContent:'Ya no te quedan comidas hoy: mañana sigue el plan con normalidad. No hace falta compensar.'})); }
+    else {
+      const wanted=excess*plan.cfg.cp/100;
+      const red=remaining.map(({m})=>rec(m).i.filter(x=>['c','f','o','r'].includes(x[4])).reduce((a,x)=>a+(x[3]||0),0));
+      const total=red.reduce((a,b)=>a+b,0); cut=Math.min(wanted,0.4*total);
+      if(total<=0){ result.append(el('p',{textContent:'Las comidas que te quedan ya son ligeras: sigue el plan con normalidad.'})); cut=0; }
+      else {
+        result.append(el('p',{textContent:`Ajuste propuesto: −${Math.round(cut)} kcal repartidas en las comidas que te quedan, reduciendo hidratos y grasas. La proteína y la verdura no se tocan.${cut<wanted-1?' No se compensa más para que no pases hambre: el resto, sin preocuparte.':''}`}));
+        remaining.forEach(({m},k)=>{ if(!red[k]) return; const f=1-(cut*red[k]/total)/red[k]; const o=rec(m);
+          const ul=el('ul',{className:'adj-list'}); o.i.forEach(x=>{ const change=['c','f','o','r'].includes(x[4]); const ng=change?round5(x[1]*f):x[1];
+            ul.append(el('li',{},[el('span',{textContent:x[0]}),el('span',{className:'qty',textContent:change&&ng!==x[1]?`${fmt1(x[1])} → ${qtyTxt(ng, x[2], x[6])}`:qtyTxt(x[1], x[2], x[6])})])); });
+          result.append(el('div',{className:'adj-meal'},[el('strong',{textContent:`${m.n}${m.h?` · ${m.h}`:''} (opción recomendada)`}),ul])); });
+      }
+    }
+    result.append(el('p',{className:'fine',textContent:'Son estimaciones. Si te pasa a menudo, coméntalo con tu entrenador: quizá conviene ajustar el plan o pautar comidas libres.'}));
+    const saveBtn=el('button',{type:'button',className:'btn btn-primary',textContent:'Guardar (se enviará a tu entrenador con tu próximo registro)'});
+    saveBtn.addEventListener('click',()=>{ const rnd=new Uint8Array(5); crypto.getRandomValues(rnd);
+      offplan.push({i:`${Date.now().toString(36)}${[...rnd].map(b=>b.toString(36)).join('')}`.slice(0,24), d:todayISO(), m:rep==='extra'?'Extra':day.m[Number(rep)].n, f:list.join(', ').slice(0,300), k:Math.round(eaten.kcal), e:excess, a:Math.round(cut), sent:false});
+      if(!store.set(offKey,offplan)) toast('No se ha podido guardar en este navegador.'); else toast('Guardado. Envíaselo a tu entrenador desde «Medirme».');
+      saveBtn.disabled=true; updateSend(); });
+    result.append(el('div',{className:'actions'},[saveBtn]));
+  }
+
+  /* ================= LISTA DE LA COMPRA ================= */
+  function openShop(){
+    const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden');
+    box.append(el('h3',{textContent:'🛒 Lista de la compra semanal'}));
+    enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
+    const two=plan.days.length>1; const train=el('input',{type:'number',min:'0',max:'7',value:'4'}); train.inputMode='numeric';
+    const out=el('div',{className:'shop-out'}); let text='';
+    const copy=el('button',{type:'button',className:'btn',textContent:'Copiar lista'});
+    copy.addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText(text); toast('Lista copiada.'); }catch(e){ toast('No se pudo copiar automáticamente.'); } });
+    const draw=()=>{
+      const td=two?Math.min(7,Math.max(0,Math.round(Number(train.value)||0))):7; const acc=new Map();
+      plan.days.forEach((d,i)=>{ const times=two?(i===0?td:7-td):7; if(times<=0) return;
+        d.m.forEach(m=>{ const o=m.o[Math.min(Math.max(m.s,0),m.o.length-1)]; if(!o) return;
+          o.i.forEach(x=>{ const parts=x[5]&&x[5].length?x[5]:[[x[0],x[1],x[2],x[4]||'o',x[6]]];
+            parts.forEach(([n,q,u,c,ps])=>{ const key=`${n}|${u}`; const cur=acc.get(key)||{n,u,c:c||'o',q:0,ps}; cur.q+=q*times; acc.set(key,cur); }); }); }); });
+      out.textContent=''; text=`Lista de la compra · ${plan.p.n}\n`;
+      ['p','c','f','v','o'].forEach(c=>{ const list=[...acc.values()].filter(x=>x.c===c).sort((a,b)=>a.n.localeCompare(b.n,'es')); if(!list.length) return;
+        const ul=el('ul'); text+=`\n${CAT_NAMES[c]}\n`;
+        list.forEach(x=>{ const pt=x.ps&&(Number(x.ps[3])||x.ps[2]>=50)?ptext(x.ps, x.q):''; const amount=(x.q>=1000?`${fmt1(x.q/1000)} ${x.u==='ml'?'L':'kg'}`:`${Math.round(x.q)} ${x.u}`)+(pt?` (${pt})`:''); ul.append(el('li',{},[el('span',{textContent:x.n}),el('span',{className:'qty',textContent:amount})])); text+=`- ${x.n}: ${amount}\n`; });
+        out.append(el('div',{className:'shop-group'},[el('h4',{textContent:CAT_NAMES[c]}),ul])); });
+    };
+    if(two){ train.addEventListener('input',draw); box.append(el('label',{className:'field'},[el('span',{textContent:'¿Cuántos días entrenas a la semana?'}),train])); }
+    box.append(out, el('p',{className:'fine',textContent:'Para 7 días con la opción recomendada de cada comida; las recetas, desglosadas. Cantidades en el estado que indica cada alimento (crudo, cocido…). Redondea a envases.'}), el('div',{className:'actions'},[copy]));
+    draw();
+  }
+
+  function bindExtras(){
+    $('#offplan-btn').addEventListener('click',openOffplan);
+    $('#shop-btn').addEventListener('click',openShop);
+  }
+
+  (async function init(){
+    if(window.JR_LOGO_SVG) document.querySelectorAll('[data-logo]').forEach(n=>{ n.innerHTML = window.JR_LOGO_SVG; });
+    if(!(await loadPlan())){ document.querySelectorAll('.tab-panel,.tabs').forEach(n=>n.classList.add('hidden')); return; }
+    renderHeader(); renderMeals(); renderExtras(); renderMeasureFields(); renderCut(); bind(); bindExtras(); refreshLog();
+    if(window.JRPhotos) JRPhotos.mount($('#photos'),{owner:`me:${plan.c.id}`, toast, shareTitle:`Mi progreso · ${plan.c.n||''}`, note:'Tus fotos se guardan solo en este móvil: nadie las ve salvo que tú las compartas. Con «Compartir» puedes enviárselas a tu entrenador por WhatsApp.'});
+  })();
+})();
