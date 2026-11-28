@@ -180,3 +180,16 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 @media (hover:none) and (pointer:coarse){input,select,textarea{font-size:16px!important}}
 /* 1.11.0 · tras guardar, la tarjeta de envío se resalta */
 .send-highlight{box-shadow:0 0 0 2px #ff2fd1,0 0 24px rgba(255,47,209,.45);transition:box-shadow .3s}
+
+/* 1.17.0 · Más gráficas */
+.pc-card{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:12px 12px 8px;margin:0 0 12px}
+.pc-title{margin:0 0 2px;font:800 13px Manrope,system-ui,sans-serif;color:#fff}.pc-sub{margin:0 0 8px;font-size:11px;color:var(--muted);line-height:1.4}
+.pc-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 6px;font-size:11px;color:var(--ink-2)}.pc-key{display:inline-flex;align-items:center;gap:6px}
+.pc-swatch{display:inline-block;width:10px;height:10px;border-radius:3px}.pc-swatch.line{height:3px;width:14px;border-radius:2px}
+.pc-band{fill:#3dffa8;fill-opacity:.08}.pc-band-label{fill:#8fe9c4;font-size:10px;font-weight:700}
+.pc-baseline{stroke:#5a56a0;stroke-width:1}.pc-colhover{fill:#ffffff;fill-opacity:.05}.pc-click{cursor:pointer}
+.pc-rowlabel{fill:var(--ink-2)}
+.pc-table{margin-top:4px;font-size:11px}.pc-table summary{cursor:pointer;color:var(--cyan);font-weight:700;font-size:11px}
+.pc-table-wrap{max-height:220px;overflow:auto;margin-top:6px}.pc-table table{width:100%;border-collapse:collapse}.pc-table th,.pc-table td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}.pc-table th{color:var(--muted);font-weight:700}
+.pc-grid-cards{margin-top:10px}.pc-dash{padding:14px;margin-bottom:22px}
+@media print{.plan-charts,.charts-box,#clients-chart{display:none!important}}

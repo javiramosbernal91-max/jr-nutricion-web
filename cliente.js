@@ -206,6 +206,7 @@
     // La gráfica une lo guardado en este móvil con el historial que ya tiene el entrenador (sin duplicar).
     const ids=new Set(entries.map(e=>e.i)), days=new Set(entries.map(e=>e.d)); const all=[...entries, ...(plan.h||[]).filter(x=>!ids.has(x.i)&&!(x.fromPlan&&String(x.i).startsWith('d:')&&days.has(x.d)))];
     if(window.JRProgress) JRProgress.renderProgress($('#progress'), all, {emptyClass:'fine', refLines: plan.cut?[{v:plan.cut.c,label:`${fmt1(plan.cut.c)} kg`}]:[]});
+    if(window.JRProgress && JRProgress.renderInsights && $('#insights')) JRProgress.renderInsights($('#insights'), {entries:all, offplan, who:'client', emptyClass:'fine'});
   }
   const fmtWhen = t => new Date(t).toLocaleString('es-ES',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
   function renderCut(){

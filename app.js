@@ -702,8 +702,35 @@ function renderPendingReviews(){
   const day=REVIEW_DAYS[state.settings.reviewDay]||'Lunes';
   box.innerHTML=`<div class="pending-card"><div class="pending-head"><strong>📅 Revisión semanal</strong><span>Día de revisión: ${escapeHtml(day.toLowerCase())} a las ${escapeHtml(state.settings.reviewTime||'09:00')}</span></div>${rows.length?`<ul>${rows.map(r=>`<li><span>${escapeHtml(r.c.name)}</span><small>${r.days===null?'Sin registros':`Último registro hace ${r.days} días`}</small><button type="button" class="mini-btn" data-action="remind-client" data-id="${escapeHtml(r.c.id)}" title="Abre WhatsApp con el recordatorio escrito">📣 Recordar</button><button type="button" class="mini-btn" data-action="track-client" data-id="${escapeHtml(r.c.id)}">Seguimiento</button></li>`).join('')}</ul>`:'<p class="small-muted">✓ Todos tus clientes tienen un registro de los últimos 7 días.</p>'}</div>`;
 }
+/* 1.17.0 · Gráficas del cliente (ficha de seguimiento): todo se calcula de sus registros, check-in, comidas fuera del plan y planes. */
+function insightsData(client){
+  const t=trendAnalysis(client);const ph=client.phase?cutPlan(client):null;
+  const plans=state.diets.filter(d=>d.clientId===client.id).map(d=>({t:Date.parse(d.createdAt),kcal:Number(d.days?.[0]?.targets?.kcal)||0,label:d.name}));
+  return {entries:client.weightHistory||[],offplan:client.offplan||[],plans,who:'coach',emptyClass:'small-muted',
+    cut:ph?{schedule:ph.schedule,start:client.phase.start,startWeight:Number(client.phase.startWeight),target:Number(client.phase.target)}:null,
+    rateBand:t.status==='ok'&&Array.isArray(t.range)?{lo:t.range[0],hi:t.range[1],label:'Rango objetivo'}:null};
+}
+function renderClientInsights(client,box){if(window.JRProgress&&JRProgress.renderInsights&&box)JRProgress.renderInsights(box,insightsData(client));}
+/* Panel: cambio de peso de cada cliente en las últimas 4 semanas (solo los que se han pesado en los últimos 35 días). */
+function clientsChangeRows(){
+  const today=isoDay(todayISO());
+  return state.clients.map(c=>{const w=sortedHistory(c).filter(h=>typeof h.weight==='number');const last=w.at(-1);if(!last||today-isoDay(last.date)>35)return null;
+    const ref=[...w].reverse().find(h=>isoDay(h.date)<=isoDay(last.date)-28)||w.find(h=>isoDay(last.date)-isoDay(h.date)>=7&&isoDay(last.date)-isoDay(h.date)<=35);
+    if(!ref)return null;const days=isoDay(last.date)-isoDay(ref.date);const kg=last.weight-ref.weight;const pct=kg/ref.weight*100;
+    return {c,kg,pct,days,from:ref,last};}).filter(Boolean).sort((a,b)=>a.pct-b.pct);
+}
+function renderClientsChart(){
+  const box=$('#clients-chart');if(!box)return;box.innerHTML='';
+  const rows=clientsChangeRows();if(!rows.length||!window.JRProgress?.hbarChart){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');
+  box.innerHTML=`<div class="section-heading"><div><h2>📊 Tus clientes: cambio de peso</h2><p>Últimas 4 semanas (o desde que hay datos), en % del peso. Toca un cliente para ver su seguimiento.</p></div></div><div class="panel-card pc-dash" id="clients-chart-area"></div>`;
+  const P=JRProgress.PAL;
+  JRProgress.hbarChart($('#clients-chart-area'),{rows:rows.map(r=>({label:r.c.name,v:r.pct,color:r.pct<0?P[0]:P[1],valueLabel:`${signed1(r.pct)} %`,
+    tip:[r.c.name,`${signed1(r.kg)} kg (${signed1(r.pct)} %) en ${r.days} días`,`${fmt1(r.from.weight)} → ${fmt1(r.last.weight)} kg · ${goalLabel(r.c.goal)}`],onClick:()=>openTrackingModal(r.c.id)})),
+    fmtTick:v=>`${fmt1(v)} %`,legend:[{label:'Baja de peso',color:P[0]},{label:'Sube de peso',color:P[1]}],aria:'Cambio de peso de cada cliente en las últimas 4 semanas'});
+}
 function renderDashboard(){
-  updateMetrics();renderPendingReviews();renderWeeklySummary();
+  updateMetrics();renderPendingReviews();renderWeeklySummary();renderClientsChart();
   const wrap=$('#recent-clients');
   if(!state.clients.length){wrap.innerHTML=`<div class="empty-state" style="grid-column:1/-1"><div class="empty-symbol">◎</div><h3>Empieza creando una ficha</h3><p>Cuando registres clientes, aparecerán aquí sus accesos rápidos.</p><button class="btn btn-primary" data-action="new-client">＋ Nuevo cliente</button></div>`;return;}
   wrap.innerHTML=state.clients.slice(-6).reverse().map(client=>{
@@ -934,6 +961,7 @@ function openTrackingModal(id){
     ${phaseHtml(client)}
     ${trendHtml(client)}
     <div class="progress-panel" id="tracking-progress"></div>
+    <details class="guide-box charts-box" open><summary>📊 Más gráficas: tendencia, ritmo, perímetros, check-in…</summary><div id="tracking-insights" class="pc-grid-cards"></div></details>
     ${(client.offplan||[]).length?`<details class="guide-box"><summary>🍔 Comidas fuera del plan registradas por el cliente (${client.offplan.length})</summary><div class="tracking-table-wrap"><table class="data-table"><thead><tr><th>FECHA</th><th>EN LUGAR DE</th><th>LO QUE COMIÓ</th><th>KCAL APROX.</th><th>EXCESO</th><th>COMPENSADO</th></tr></thead><tbody>${[...client.offplan].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${formatDate(x.date)}</td><td>${escapeHtml(x.meal||'Extra')}</td><td>${escapeHtml(x.foods||'—')}</td><td>${x.kcal!=null?fmt(x.kcal):'—'}</td><td>${x.excess!=null?`${x.excess>0?'+':''}${fmt(x.excess)}`:'—'}</td><td>${x.adjusted?`−${fmt(x.adjusted)} kcal`:'—'}</td></tr>`).join('')}</tbody></table></div><p class="small-muted">Estimaciones del propio cliente. Si se repite a menudo, revisa el plan con él: quizá necesita más flexibilidad o comidas libres pautadas.</p></details>`:''}
     <details class="guide-box"><summary>📷 Fotos de progreso</summary><div id="tracking-photos" class="photos-box"></div></details>
     <details class="guide-box"><summary>Guía de medición (la misma que ve el cliente)</summary><div id="tracking-guide" class="guide"></div></details>
@@ -944,7 +972,7 @@ function openTrackingModal(id){
     <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button><button class="btn btn-primary" type="submit">Añadir registro</button></div></form>`;
   openModal(`Seguimiento · ${client.name}`,html,{wide:true});
   if(window.JRPhotos)JRPhotos.mount($('#tracking-photos'),{owner:`client:${client.id}`,toast,shareTitle:`Progreso · ${client.name}`,note:'Fotos guardadas solo en este equipo (no van en la copia de seguridad JSON). Son datos personales sensibles: pide consentimiento al cliente y borra las que no necesites.'});
-  if(window.JRProgress){JRProgress.renderProgress($('#tracking-progress'),client.weightHistory,{emptyClass:'small-muted',refLines:[...(Number(client.cut?.category)>0?[{v:Number(client.cut.category),label:`${fmt1(client.cut.category)} kg`}]:[]),...(client.phase&&Number(client.phase.target)>0?[{v:Number(client.phase.target),label:`Objetivo ${fmt1(client.phase.target)} kg`}]:[])]});JRProgress.renderGuide($('#tracking-guide'),state.settings.measures);}
+  if(window.JRProgress){JRProgress.renderProgress($('#tracking-progress'),client.weightHistory,{emptyClass:'small-muted',refLines:[...(Number(client.cut?.category)>0?[{v:Number(client.cut.category),label:`${fmt1(client.cut.category)} kg`}]:[]),...(client.phase&&Number(client.phase.target)>0?[{v:Number(client.phase.target),label:`Objetivo ${fmt1(client.phase.target)} kg`}]:[])]});JRProgress.renderGuide($('#tracking-guide'),state.settings.measures);renderClientInsights(client,$('#tracking-insights'));}
   $('#weight-form').addEventListener('submit',e=>{
     e.preventDefault();const fd=new FormData(e.currentTarget);
     const wRaw=String(fd.get('weight')||'').trim();const weight=wRaw===''?null:Number(wRaw);
@@ -1102,10 +1130,27 @@ function renderDietEditor(){
   <div class="microcopy" style="margin:0 0 12px">Objetivo calculado${day.label?` (${escapeHtml(day.label.toLowerCase())})`:''}: ${fmt(target.kcal)} kcal · ${fmt(target.protein)} g proteína · ${fmt(target.carbs)} g hidratos · ${fmt(target.fat)} g grasas${target.fatPct?` (${fmt(target.fatPct)} % de las kcal)`:''}. Los totales de arriba corresponden a la alternativa seleccionada en cada comida.</div>
   ${conflicts.length?`<div class="diet-alert danger" role="alert"><strong>⚠ ${conflicts.length} ingrediente(s) excluido(s) en la ficha del cliente</strong><ul>${conflicts.map(c=>`<li>${escapeHtml(c.meal)} · Alternativa ${c.option}: ${escapeHtml(c.food)}</li>`).join('')}</ul></div>`:''}
   ${warnings.length?`<details class="diet-alert"><summary>Avisos del generador (${warnings.length}): sustituciones por exclusiones del cliente · pulsa para revisarlas</summary><ul>${warnings.map(w=>`<li>${escapeHtml(w)}</li>`).join('')}</ul></details>`:''}
+  <details class="plan-panel plan-charts" open><summary><span>📊 Reparto del día</span><small>kcal de proteínas, hidratos y grasas en cada comida</small></summary><div id="plan-charts-area"></div></details>
   ${planPanelsHtml(diet)}
   ${foodDatalistHtml(excluded)}
   ${day.meals.map(meal=>renderMealCard(diet,day,meal,excluded)).join('')}
   <div class="dashboard-note"><span class="note-icon">ⓘ</span><div><strong>Control de calidad obligatorio</strong><p>Comprueba que cada alternativa es adecuada y nutricionalmente equivalente a las demás, que los pesos crudo/cocinado están correctamente identificados y que no hay alimentos incompatibles. La selección de una alternativa por comida determina el total diario.</p></div></div>`;
+  renderPlanCharts(day);
+}
+/* 1.17.0 · Reparto del día: kcal de cada macro por comida (alternativa seleccionada) y total frente al objetivo. */
+function renderPlanCharts(day){
+  const box=$('#plan-charts-area');if(!box||!window.JRProgress?.hbarChart)return;box.innerHTML='';
+  const P=JRProgress.PAL;const keys=[{label:'Proteínas',color:P[0]},{label:'Hidratos',color:P[1]},{label:'Grasas',color:P[2]}];
+  const row=(label,s,extra)=>({label,parts:[s.p*4,s.c*4,s.f*9],tip:[label,`${fmt(s.kcal)} kcal${extra||''}`,`P ${fmt1(s.p)} g · HC ${fmt1(s.c)} g · G ${fmt1(s.f)} g`],valueLabel:`${fmt(s.kcal)} kcal`});
+  const rows=day.meals.map(m=>{const o=m.options[m.selected||0]||m.options[0];const s=o?sumIngredients(o.ingredients):{kcal:0,p:0,c:0,f:0};return row(m.name,s);}).filter(r=>r.parts.some(v=>v>0));
+  if(!rows.length){box.innerHTML='<p class="small-muted">Añade alimentos para ver el reparto.</p>';return;}
+  JRProgress.hbarChart(box,{rows,keys,fmtTick:v=>fmt(v),aria:'kcal de proteínas, hidratos y grasas por comida'});
+  const tot=activeTotals(day);const tg=day.targets||{};const k=tot.p*4+tot.c*4+tot.f*9||1;
+  const pct=(g,f)=>fmt(g*f/k*100);
+  const tgt=Number(tg.kcal)>0?[['Proteínas',tot.p,Number(tg.protein)],['Hidratos',tot.c,Number(tg.carbs)],['Grasas',tot.f,Number(tg.fat)]]:[];
+  const p=document.createElement('p');p.className='small-muted';p.textContent=`Del total: proteínas ${pct(tot.p,4)} %, hidratos ${pct(tot.c,4)} %, grasas ${pct(tot.f,9)} % de las kcal.`;box.append(p);
+  if(tgt.length){const h=document.createElement('p');h.className='pc-title';h.textContent='Macros elegidos frente al objetivo del día';box.append(h);const t2=document.createElement('div');box.append(t2);
+    JRProgress.hbarChart(t2,{rows:tgt.map(([l,g,o],i)=>({label:l,v:o>0?g/o*100:0,color:P[i],valueLabel:`${fmt(o>0?g/o*100:0)} %`,tip:[l,`${fmt1(g)} g de ${fmt(o)} g objetivo`]})),domain:[0,Math.max(120,...tgt.map(([,g,o])=>o>0?g/o*100:0))],fmtTick:v=>`${fmt(v)} %`,aria:'Macros elegidos frente al objetivo'});}
 }
 function planPanelsHtml(diet){
   const f=diet.fasting;const firstDay=diet.days[0];
