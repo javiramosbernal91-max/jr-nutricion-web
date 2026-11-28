@@ -151,6 +151,9 @@ function normalizeState(s){
   if(!Array.isArray(s.settings.mealStructure)||!s.settings.mealStructure.length)s.settings.mealStructure=presetStructure('5');
   const have=new Set(s.foods.map(f=>f.id));
   BEDCA_FOODS.forEach(f=>{if(!have.has(f.id))s.foods.push({...f,tags:[]});});
+  // 1.16.0: alimentos añadidos al final de la base JR (f-43…). Se añaden si faltan y no se borraron a propósito.
+  const goneFoods=new Set((Array.isArray(s.deleted)?s.deleted:[]).filter(d=>d&&d.l==='foods').map(d=>d.id));
+  DEFAULT_FOODS.forEach(b=>{if(!have.has(b.id)&&!goneFoods.has(b.id)){s.foods.push({...b,tags:[...b.tags]});have.add(b.id);}});
   if(!Array.isArray(s.templates))s.templates=[];
   if(!Array.isArray(s.deleted))s.deleted=[];
   // 1.11.1: la página del cliente pasa de Netlify (subidas en pausa) a Cloudflare, que se actualiza sola con la app.

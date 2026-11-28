@@ -45,7 +45,19 @@ window.JR_BASE_FOODS = [
   ['Leche semidesnatada','other',47,3.2,4.8,1.6,'ml',['breakfast','snack']],
   ['Bebida de soja sin azúcar','other',33,3.3,0.7,1.8,'ml',['breakfast','snack']],
   ['Miel','other',304,0.3,82.4,0,'g',['breakfast','snack']],
-  ['Chocolate negro 85%','other',600,10,19,52,'g',['breakfast','snack']]
+  ['Chocolate negro 85%','other',600,10,19,52,'g',['breakfast','snack']],
+  // 1.16.0 · Añadidos al final (no reordenar). Fuente de cada valor en el comentario. Los de marca varían entre
+  // fabricantes: comprobar la etiqueta del producto que use el cliente.
+  ['Piña natural','fruitveg',50,0.5,11.5,0,'g',['breakfast','snack']],            // MAPA, ficha «Piña» (consenso SENC 2011), porción comestible
+  ['Melocotón','fruitveg',41,0.6,9,0,'g',['breakfast','snack']],                  // MAPA, ficha «Melocotón» (Moreiras y col. 2013), porción comestible
+  ['Tomate frito sin azúcar añadido','other',65,1.5,6.5,3.5,'g',['lunch','dinner']], // OCU, comparador nutricional · Hacendado sin azúcares añadidos
+  ['Hummus clásico','fat',301,6.4,8.7,25.5,'g',['breakfast','snack','lunch','dinner']], // FatSecret España · Hacendado «Hummus clásico» (comprobar etiqueta)
+  ['Pan de pita','carb',254,9.3,50.8,1,'g',['lunch','dinner','snack']],             // FatSecret España · Hacendado «Pan de pita original» (comprobar etiqueta)
+  ['Tortillas de maíz','carb',253,5,45.1,4.5,'g',['lunch','dinner']],               // FatSecret España y Open Food Facts · Old El Paso «Tortillas maíz»
+  ['Soja texturizada (seca)','protein',364,50,30,4,'g',['lunch','dinner']],          // Directo al Paladar, valores típicos por 100 g en seco (comprobar etiqueta)
+  ['Edamame (sin vaina)','protein',145,12,3.3,7.6,'g',['lunch','dinner','snack']],   // FatSecret España · Hacendado «Edamame» (comprobar etiqueta)
+  ['Queso rallado light','protein',275,26,1,19,'g',['lunch','dinner']],             // FatSecret España · Hacendado «Queso rallado light» (comprobar etiqueta)
+  ['Yogur proteico natural','protein',63,11,4.2,0.2,'g',['breakfast','snack']]      // FatSecret España · Hacendado «Yogur +Proteínas natural» (comprobar etiqueta)
 ];
 
 /* Medidas caseras ORIENTATIVAS para mostrar «6 tortitas», «≈ ½ plátano mediano»…
@@ -71,7 +83,9 @@ window.JR_PORTIONS = {
   'Almendras':['puñado','puñados',25,0],
   'Nueces':['puñado','puñados',25,0],
   'Leche semidesnatada':['vaso','vasos',250,0],
-  'Bebida de soja sin azúcar':['vaso','vasos',250,0]
+  'Bebida de soja sin azúcar':['vaso','vasos',250,0],
+  'Queso rallado light':['puñadito','puñaditos',20,0],
+  'Hummus clásico':['cucharada','cucharadas',15,0]
 };
 /* Texto de la medida casera para una cantidad: «6 tortitas», «≈ 1½ cacitos», «≈ ½ plátano mediano». */
 window.JRPortionText = function(spec, qty){
