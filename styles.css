@@ -357,3 +357,11 @@ select option{background:var(--surface);color:var(--ink)}
 .pc-table-wrap{max-height:220px;overflow:auto;margin-top:6px}.pc-table table{width:100%;border-collapse:collapse}.pc-table th,.pc-table td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}.pc-table th{color:var(--muted);font-weight:700}
 .pc-grid-cards{margin-top:10px}.pc-dash{padding:14px;margin-bottom:22px}
 @media print{.plan-charts,.charts-box,#clients-chart{display:none!important}}
+
+/* 1.18.0 · Alérgenos y aviso de copia */
+.allergen-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.allergen-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface-2);border-radius:20px;padding:4px 10px;font-size:11px;color:var(--ink-2);cursor:pointer}
+.allergen-chip:has(input:checked){border-color:var(--yellow);color:#fff;background:rgba(255,211,25,.12)}
+.allergen-pill{display:inline-block;border-radius:20px;padding:1px 6px;font-size:8px;font-weight:700;background:rgba(255,211,25,.1);color:var(--yellow);border:1px solid rgba(255,211,25,.35)}
+.backup-reminder{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 16px;padding:12px 14px;border:1px solid rgba(255,211,25,.45);background:rgba(255,211,25,.08);border-radius:10px;font-size:12px;color:var(--ink)}
+.backup-reminder .row-actions{display:flex;gap:8px;flex-wrap:wrap}
