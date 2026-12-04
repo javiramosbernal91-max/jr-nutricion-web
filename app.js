@@ -227,6 +227,7 @@ function saveState(){
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
   catch (error) { toast('No se pudo guardar. Comprueba el espacio disponible del navegador.'); console.error(error); }
   updateMetrics();
+  if(window.JRCloud)JRCloud.schedule();
 }
 function toast(message){
   const el=$('#toast'); el.textContent=message; el.classList.add('show');
@@ -790,7 +791,7 @@ function renderBackupReminder(){
   const days=last?Math.floor((Date.now()-Date.parse(last))/86400000):null;
   const show=state.clients.length>0&&(days===null||days>=7)&&!(snooze&&snooze>=todayISO());
   box.classList.toggle('hidden',!show);if(!show){box.innerHTML='';return;}
-  box.innerHTML=`<div class="backup-reminder"><span>💾 <strong>${days===null?'Aún no has hecho ninguna copia de seguridad en este aparato.':`Hace ${days} días que no haces copia de seguridad.`}</strong> Tus clientes solo están guardados en este navegador: guarda la copia en Drive, en tu correo o en otro sitio.</span><span class="row-actions"><button type="button" class="btn btn-primary" data-action="backup-now">Hacer copia ahora</button><button type="button" class="btn btn-ghost" data-action="backup-snooze">Mañana</button></span></div>`;
+  box.innerHTML=`<div class="backup-reminder"><span>💾 <strong>${days===null?'Aún no has hecho ninguna copia de seguridad en este aparato.':`Hace ${days} días que no haces copia de seguridad.`}</strong> Tus clientes solo están guardados en este navegador: guarda la copia en Drive, en tu correo o en otro sitio, o activa la <strong>☁ sincronización automática</strong> en ⚙ Ajustes (también sirve de copia).</span><span class="row-actions"><button type="button" class="btn btn-primary" data-action="backup-now">Hacer copia ahora</button><button type="button" class="btn btn-secondary" data-action="cloud-setup">☁ Activar sincronización</button><button type="button" class="btn btn-ghost" data-action="backup-snooze">Mañana</button></span></div>`;
 }
 function renderDashboard(){
   renderBackupReminder();updateMetrics();renderPendingReviews();renderWeeklySummary();renderClientsChart();
@@ -808,14 +809,18 @@ function renderClients(){
   $('#clients-empty').classList.toggle('hidden',state.clients.length!==0);
   $('.table-wrap', $('#view-clients')).classList.toggle('hidden',state.clients.length===0);
   $('#client-count').textContent=`${list.length} de ${state.clients.length} cliente(s)`;
+  labelTable($('#clients-table-body'));
 }
+/* 1.20.0 · En el móvil las tablas se ven como tarjetas: cada celda lleva el nombre de su columna. */
+function labelTable(tbody){const t=tbody?.closest('table');if(!t)return;const heads=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+  t.classList.add('card-table');tbody.querySelectorAll('tr').forEach(tr=>[...tr.children].forEach((td,i)=>{if(heads[i])td.setAttribute('data-label',heads[i].charAt(0)+heads[i].slice(1).toLowerCase());}));}
 function renderFoods(){
   const q=$('#food-search').value.trim();const cat=$('#food-category-filter').value;const src=$('#food-source-filter')?.value||'all';
   const all=state.foods.filter(f=>textMatches(f.name,q)&&(cat==='all'||f.category===cat)&&(src==='all'||(src==='review'?!!f.review:foodSource(f)===src)));
   // Solo los primeros resultados (la base tiene ~900): el buscador encuentra el resto.
   const list=all.slice(0,foodLimit);
   $('#foods-table-body').innerHTML=list.map(f=>`<tr><td><strong>${escapeHtml(foodDisplayName(f))}</strong><div class="small-muted">Por 100 ${escapeHtml(f.unit||'g')} · <span class="source-pill ${foodSource(f)}">${escapeHtml(foodSourceLabel(f))}</span>${foodAllergens(f).length?` · <span class="allergen-pill" title="Alérgenos ${f.allergensEdited?'revisados':'detectados por el nombre (orientativo)'}">⚠ ${escapeHtml(allergenLabels(foodAllergens(f)).join(', '))}</span>`:''}${f.group?` · ${escapeHtml(f.group)}`:''}${f.review?` <span class="review-badge" title="${escapeHtml(f.review)}">Revisar</span>`:''}</div></td><td><span class="category-label">${categoryName(f.category)}</span></td><td>${fmt1(f.kcal)}</td><td>${fmt1(f.p)} g</td><td>${fmt1(f.c)} g</td><td>${fmt1(f.f)} g</td><td><div class="row-actions"><button type="button" class="row-action" data-action="edit-food" data-id="${escapeHtml(f.id)}">Editar</button>${isBaseFood(f.id)?'<span class="small-muted">Base</span>':`<button type="button" class="row-action danger" data-action="delete-food" data-id="${escapeHtml(f.id)}">Eliminar</button>`}</div></td></tr>`).join('');
-  $('#food-count').textContent=`${all.length} de ${state.foods.length} alimento(s)`;
+  $('#food-count').textContent=`${all.length} de ${state.foods.length} alimento(s)`;labelTable($('#foods-table-body'));
   const more=$('#foods-more');if(more){more.classList.toggle('hidden',all.length<=list.length);more.textContent=`Mostrar más (${all.length-list.length} restantes)`;}
 }
 let foodLimit=50;
@@ -1410,38 +1415,52 @@ function supplementsDocHtml(diet,mode){
   const note='<p class="small">Pauta orientativa de tu entrenador. Usa productos de calidad (en deportistas con controles antidopaje, con certificación de terceros) y consulta si tienes alguna condición de salud.</p>';
   return mode==='pdf'?`<section class="extra"><h2>Suplementación</h2>${table}${note}</section>`:`<h2>Suplementación</h2>${table}${note}`;
 }
-/* Lista de la compra semanal: alternativa seleccionada de cada comida × días de cada tipo. Recetas desglosadas. */
-function shoppingTotals(diet,trainDays){
+/* Lista de la compra (1.20.0): por defecto reparte las alternativas de cada comida a lo largo de los días
+   (día 1 la elegida, día 2 la siguiente…), como las va rotando el cliente; también se puede limitar a la elegida.
+   counts = {idDelDía: nº de días}. Las recetas se desglosan en ingredientes. */
+const COOKED_RE=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
+function shoppingTotals(diet,counts,rotate=true){
   const totals=new Map();
-  const addFood=(f,amount,times)=>{if(!f||!(amount>0))return;const k=f.id;const cur=totals.get(k)||{food:f,amount:0};cur.amount+=amount*times;totals.set(k,cur);};
+  const addFood=(f,amount)=>{if(!f||!(amount>0))return;const cur=totals.get(f.id)||{food:f,amount:0};cur.amount+=amount;totals.set(f.id,cur);};
   diet.days.forEach(day=>{
-    const times=day.id==='train'?trainDays:day.id==='rest'?7-trainDays:7;if(times<=0)return;
-    day.meals.forEach(m=>{const o=m.options[m.selected||0]||m.options[0];if(!o)return;
-      o.ingredients.forEach(ing=>{const f=foodById(ing.foodId);if(!f)return;
-        if(f.recipe){const base=f.recipe.finalWeight||(f.recipe.items||[]).reduce((a,x)=>a+(Number(x.grams)||0),0)||ing.grams;const k=ing.grams/base;(f.recipe.items||[]).forEach(it=>addFood(foodById(it.foodId),it.grams*k,times));}
-        else addFood(f,Number(ing.grams),times);});});
+    const times=Math.max(0,Math.round(Number(counts[day.id])||0));
+    day.meals.forEach(m=>{const opts=(m.options||[]).filter(o=>o&&(o.ingredients||[]).length);if(!opts.length)return;
+      const sel=Math.min(Math.max(Number(m.selected)||0,0),m.options.length-1);const start=Math.max(0,opts.indexOf(m.options[sel]));
+      for(let k=0;k<times;k++){const o=opts[rotate?(start+k)%opts.length:start];
+        o.ingredients.forEach(ing=>{const f=foodById(ing.foodId);if(!f)return;
+          if(f.recipe){const base=f.recipe.finalWeight||(f.recipe.items||[]).reduce((a,x)=>a+(Number(x.grams)||0),0)||ing.grams;const r=ing.grams/base;(f.recipe.items||[]).forEach(it=>addFood(foodById(it.foodId),it.grams*r));}
+          else addFood(f,Number(ing.grams));});}
+    });
   });
   return [...totals.values()];
 }
 const fmtAmount = (v,unit) => v>=1000?`${fmt1(v/1000)} ${unit==='ml'?'L':'kg'}`:`${fmt(v)} ${unit}`;
 function openShoppingList(diet){
   const two=diet.days.some(d=>d.id==='train');
-  const html=`${two?`<label class="field"><span>Días de entrenamiento por semana</span><input type="number" id="shop-train" min="0" max="7" step="1" value="4"></label>`:''}
+  const dayInputs=two?`<label class="field"><span>Días de entreno</span><input type="number" class="shop-days" data-day="train" min="0" max="14" step="1" value="4" inputmode="numeric"></label>
+      <label class="field"><span>Días de descanso</span><input type="number" class="shop-days" data-day="rest" min="0" max="14" step="1" value="3" inputmode="numeric"></label>`
+    :`<label class="field"><span>¿Para cuántos días?</span><input type="number" class="shop-days" data-day="${escapeHtml(diet.days[0]?.id||'all')}" min="1" max="14" step="1" value="7" inputmode="numeric"></label>`;
+  const html=`<div class="form-grid three-col shop-controls">${dayInputs}
+      <label class="field"><span>Alternativas</span><select id="shop-mode"><option value="rotate">Ir rotando todas (A, B, C…)</option><option value="selected">Solo la elegida de cada comida</option></select></label></div>
     <div id="shop-list" class="shop-list"></div>
-    <p class="small-muted">Para 7 días con la alternativa seleccionada en cada comida (las recetas, desglosadas en ingredientes). Cantidades en el estado que indica cada alimento (crudo, cocido, escurrido…): redondea a envases y ajusta si el cliente alterna alternativas.</p>
+    <p class="small-muted">Toca un producto para tacharlo mientras compras. «Ir rotando» suma un día de cada alternativa por turnos, empezando por la elegida. Las recetas van desglosadas en ingredientes. Las cantidades están en el estado que indica cada alimento: lo marcado como <strong>cocinado</strong> pesa distinto en crudo, así que compra en crudo según el producto. Redondea a envases.</p>
     <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button><button type="button" class="btn btn-primary" id="shop-copy">Copiar lista</button></div>`;
   openModal(`Lista de la compra · ${diet.name}`,html,{wide:true});
   let text='';
   const draw=()=>{
-    const td=two?Math.min(7,Math.max(0,Math.round(Number($('#shop-train').value)||0))):7;
-    const items=shoppingTotals(diet,td);const groups=['protein','carb','fat','fruitveg','other'];
-    text=`Lista de la compra · ${diet.name}${two?` (${td} días de entreno)`:''}\n`;
+    const counts={};document.querySelectorAll('.shop-days').forEach(i=>{counts[i.dataset.day]=Math.min(14,Math.max(0,Math.round(Number(i.value)||0)));});
+    const total=Object.values(counts).reduce((a,b)=>a+b,0);const rotate=$('#shop-mode').value==='rotate';
+    const items=shoppingTotals(diet,counts,rotate);const groups=['protein','carb','fat','fruitveg','other'];
+    text=`Lista de la compra · ${diet.name} · ${total} ${total===1?'día':'días'}${two?` (${counts.train} de entreno y ${counts.rest} de descanso)`:''}\n`;
+    const amt=x=>{const ps=portionSpec(x.food);const pt=ps&&(Number(ps[3])||ps[2]>=50)?portionText(x.food,x.amount):'';return `${fmtAmount(x.amount,x.food.unit==='ml'?'ml':'g')}${pt?` (${pt})`:''}`;};
     $('#shop-list').innerHTML=groups.map(g=>{const list=items.filter(x=>(x.food.category||'other')===g).sort((a,b)=>a.food.name.localeCompare(b.food.name,'es'));if(!list.length)return '';
-      const amt=x=>{const ps=portionSpec(x.food);const pt=ps&&(Number(ps[3])||ps[2]>=50)?portionText(x.food,x.amount):'';return `${fmtAmount(x.amount,x.food.unit==='ml'?'ml':'g')}${pt?` (${pt})`:''}`;};
-      text+=`\n${categoryName(g)}\n`+list.map(x=>`- ${foodDisplayName(x.food)}: ${amt(x)}`).join('\n')+'\n';
-      return `<div class="shop-group"><h3>${escapeHtml(categoryName(g))}</h3><ul>${list.map(x=>`<li><span>${escapeHtml(foodDisplayName(x.food))}</span><strong>${escapeHtml(amt(x))}</strong></li>`).join('')}</ul></div>`;}).join('')||'<p class="small-muted">El plan no tiene alimentos.</p>';
+      text+=`\n${categoryName(g)}\n`+list.map(x=>`- ${foodDisplayName(x.food)}: ${amt(x)}${COOKED_RE.test(x.food.name)?' [peso cocinado]':''}`).join('\n')+'\n';
+      return `<div class="shop-group"><h3>${escapeHtml(categoryName(g))}</h3><ul>${list.map(x=>`<li tabindex="0" role="checkbox" aria-checked="false"><span>${escapeHtml(foodDisplayName(x.food))}${COOKED_RE.test(x.food.name)?' <em class="shop-tag">cocinado</em>':''}</span><strong>${escapeHtml(amt(x))}</strong></li>`).join('')}</ul></div>`;}).join('')||'<p class="small-muted">No hay nada que comprar con esos días.</p>';
   };
-  if(two)$('#shop-train').addEventListener('input',draw);
+  document.querySelectorAll('.shop-days').forEach(i=>i.addEventListener('input',draw));$('#shop-mode').addEventListener('change',draw);
+  const tick=li=>{const on=li.classList.toggle('done');li.setAttribute('aria-checked',String(on));};
+  $('#shop-list').addEventListener('click',e=>{const li=e.target.closest('li');if(li)tick(li);});
+  $('#shop-list').addEventListener('keydown',e=>{const li=e.target.closest('li');if(li&&(e.key===' '||e.key==='Enter')){e.preventDefault();tick(li);}});
   $('#shop-copy').addEventListener('click',()=>copyText(text,null));
   draw();
 }
@@ -1652,12 +1671,14 @@ function openSettingsModal(reason){
     <label class="checkbox-line full"><input type="checkbox" name="showMacrosToClient" ${s.showMacrosToClient?'checked':''}> Mostrar al cliente las kcal y macros de cada alternativa</label>
     </div></details>
   </div><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button type="submit" class="btn btn-primary">Guardar ajustes</button></div></form>
+  <section class="backup-box cloud-box" id="cloud-box"></section>
   <section class="backup-box"><h3>Sincronizar con otro dispositivo y copias</h3>
     <p class="small-muted">Tus datos se guardan solo en el navegador de cada aparato. Para pasar los cambios: en el aparato donde has trabajado pulsa <strong>📤 Enviar mis datos</strong> (en el móvil se abre «Compartir»: envíatelo por WhatsApp, correo o Drive; en el PC se descarga). En el otro aparato pulsa <strong>📥 Recibir datos</strong>, elige ese archivo y pulsa <strong>Combinar</strong>. Se queda la versión más reciente de cada cosa y no se pierden pesajes.</p>
     <div class="share-actions"><button type="button" class="btn btn-primary" id="sync-send">📤 Enviar mis datos</button><label class="btn btn-secondary file-btn">📥 Recibir datos…<input type="file" id="backup-file" accept=".json,application/json" hidden></label><button type="button" class="btn btn-ghost" id="backup-export2">↧ Solo descargar copia</button></div>
     <div id="backup-preview" aria-live="polite"></div>
   </section>`;
-  openModal('Ajustes',html);
+  openModal('Ajustes',html);if(window.JRCloud)JRCloud.mountSettings($('#cloud-box'));
+
   $('#backup-export2').addEventListener('click',exportBackup);$('#sync-send').addEventListener('click',sendSyncFile);
   $('#backup-file').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)previewBackup(file);e.target.value='';});
   $('#settings-form').addEventListener('submit',e=>{
@@ -2163,6 +2184,7 @@ function bindEvents(){
     const {action,id}=btn.dataset;
     if(action==='new-client')openClientModal();
     else if(action==='backup-now'){exportBackup();renderBackupReminder();}
+    else if(action==='cloud-setup'){openSettingsModal();setTimeout(()=>{const b=$('#cloud-box');if(b)b.scrollIntoView({behavior:'smooth',block:'start'});},120);}
     else if(action==='backup-snooze'){try{localStorage.setItem(SNOOZE_KEY,new Date(Date.now()+86400000).toISOString().slice(0,10));}catch(e){}renderBackupReminder();}
     else if(action==='edit-client')openClientModal(id);
     else if(action==='delete-client')deleteClient(id);

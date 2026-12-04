@@ -431,26 +431,36 @@
   /* ================= LISTA DE LA COMPRA ================= */
   function openShop(){
     const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden');
-    box.append(el('h3',{textContent:'🛒 Lista de la compra semanal'}));
+    box.append(el('h3',{textContent:'🛒 Lista de la compra'}));
     enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
-    const two=plan.days.length>1; const train=el('input',{type:'number',min:'0',max:'7',value:'4'}); train.inputMode='numeric';
+    const two=plan.days.length>1; const COOKED=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
+    const num=(v)=>{ const i=el('input',{type:'number',min:'0',max:'14',value:String(v)}); i.inputMode='numeric'; return i; };
+    const dIn=two?[num(4),num(3)]:[num(7)];
+    const mode=el('select',{},[el('option',{value:'rotate',textContent:'Ir rotando todas las opciones'}),el('option',{value:'sel',textContent:'Solo la opción recomendada'})]);
     const out=el('div',{className:'shop-out'}); let text='';
     const copy=el('button',{type:'button',className:'btn',textContent:'Copiar lista'});
     copy.addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText(text); toast('Lista copiada.'); }catch(e){ toast('No se pudo copiar automáticamente.'); } });
+    out.addEventListener('click',e=>{ const li=e.target.closest('li'); if(li) li.classList.toggle('done'); });
     const draw=()=>{
-      const td=two?Math.min(7,Math.max(0,Math.round(Number(train.value)||0))):7; const acc=new Map();
-      plan.days.forEach((d,i)=>{ const times=two?(i===0?td:7-td):7; if(times<=0) return;
-        d.m.forEach(m=>{ const o=m.o[Math.min(Math.max(m.s,0),m.o.length-1)]; if(!o) return;
-          o.i.forEach(x=>{ const parts=x[5]&&x[5].length?x[5]:[[x[0],x[1],x[2],x[4]||'o',x[6]]];
-            parts.forEach(([n,q,u,c,ps])=>{ const key=`${n}|${u}`; const cur=acc.get(key)||{n,u,c:c||'o',q:0,ps}; cur.q+=q*times; acc.set(key,cur); }); }); }); });
-      out.textContent=''; text=`Lista de la compra · ${plan.p.n}\n`;
+      const counts=dIn.map(i=>Math.min(14,Math.max(0,Math.round(Number(i.value)||0)))); const total=counts.reduce((a,b)=>a+b,0); const rotate=mode.value==='rotate'; const acc=new Map();
+      plan.days.forEach((d,i)=>{ const times=counts[Math.min(i,counts.length-1)]||0; if(i>=counts.length||times<=0) return;
+        d.m.forEach(m=>{ const opts=m.o.filter(o=>o&&o.i&&o.i.length); if(!opts.length) return; const start=Math.max(0,opts.indexOf(m.o[Math.min(Math.max(m.s||0,0),m.o.length-1)]));
+          for(let k=0;k<times;k++){ const o=opts[rotate?(start+k)%opts.length:start];
+            o.i.forEach(x=>{ const parts=x[5]&&x[5].length?x[5]:[[x[0],x[1],x[2],x[4]||'o',x[6]]];
+              parts.forEach(([n,q,u,c,ps])=>{ const key=`${n}|${u}`; const cur=acc.get(key)||{n,u,c:c||'o',q:0,ps}; cur.q+=q; acc.set(key,cur); }); }); } }); });
+      out.textContent=''; text=`Lista de la compra · ${plan.p.n} · ${total} ${total===1?'día':'días'}\n`;
       ['p','c','f','v','o'].forEach(c=>{ const list=[...acc.values()].filter(x=>x.c===c).sort((a,b)=>a.n.localeCompare(b.n,'es')); if(!list.length) return;
         const ul=el('ul'); text+=`\n${CAT_NAMES[c]}\n`;
-        list.forEach(x=>{ const pt=x.ps&&(Number(x.ps[3])||x.ps[2]>=50)?ptext(x.ps, x.q):''; const amount=(x.q>=1000?`${fmt1(x.q/1000)} ${x.u==='ml'?'L':'kg'}`:`${Math.round(x.q)} ${x.u}`)+(pt?` (${pt})`:''); ul.append(el('li',{},[el('span',{textContent:x.n}),el('span',{className:'qty',textContent:amount})])); text+=`- ${x.n}: ${amount}\n`; });
+        list.forEach(x=>{ const pt=x.ps&&(Number(x.ps[3])||x.ps[2]>=50)?ptext(x.ps, x.q):''; const amount=(x.q>=1000?`${fmt1(x.q/1000)} ${x.u==='ml'?'L':'kg'}`:`${Math.round(x.q)} ${x.u}`)+(pt?` (${pt})`:''); const ck=COOKED.test(x.n);
+          ul.append(el('li',{},[el('span',{},[document.createTextNode(x.n)].concat(ck?[el('span',{className:'shop-tag',textContent:'cocinado'})]:[])),el('span',{className:'qty',textContent:amount})])); text+=`- ${x.n}: ${amount}${ck?' [peso cocinado]':''}\n`; });
         out.append(el('div',{className:'shop-group'},[el('h4',{textContent:CAT_NAMES[c]}),ul])); });
+      if(!acc.size) out.append(el('p',{className:'fine',textContent:'No hay nada que comprar con esos días.'}));
     };
-    if(two){ train.addEventListener('input',draw); box.append(el('label',{className:'field'},[el('span',{textContent:'¿Cuántos días entrenas a la semana?'}),train])); }
-    box.append(out, el('p',{className:'fine',textContent:'Para 7 días con la opción recomendada de cada comida; las recetas, desglosadas. Cantidades en el estado que indica cada alimento (crudo, cocido…). Redondea a envases.'}), el('div',{className:'actions'},[copy]));
+    dIn.forEach(i=>i.addEventListener('input',draw)); mode.addEventListener('change',draw);
+    const fields=[el('label',{className:'field'},[el('span',{textContent:two?'Días de entreno':'¿Para cuántos días?'}),dIn[0]])];
+    if(two) fields.push(el('label',{className:'field'},[el('span',{textContent:'Días de descanso'}),dIn[1]]));
+    fields.push(el('label',{className:'field'},[el('span',{textContent:'Opciones'}),mode]));
+    box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[copy]));
     draw();
   }
 

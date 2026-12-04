@@ -151,6 +151,17 @@ Abre esta carpeta como proyecto en Claude Code. El archivo `CLAUDE.md` contiene 
 
 ## Historial de cambios
 
+### 1.20.0 · Sincronización automática, lista de la compra y uso en el móvil
+- **☁️ Sincronización automática (opcional)** en ⚙ Ajustes, autorizada expresamente por el profesional: el móvil y el PC se sincronizan solos al abrir la app, al volver a ella y unos segundos después de cada cambio. Se activa una vez en cada aparato con una llave de GitHub (solo permiso «gist») y una contraseña.
+  - Los datos se **cifran en el aparato** (AES-GCM 256, clave PBKDF2-SHA256 de 310 000 iteraciones) antes de subirse a un gist secreto de su cuenta: en GitHub solo hay un bloque cifrado. La llave y la contraseña se guardan solo en ese navegador (`jr-nutricion-cloud`), nunca en la copia JSON ni en la nube.
+  - Combina igual que «Recibir datos → Combinar» (campo a campo, pesajes sumados, borrados respetados). Si el plan que estás editando cambia en otro aparato, el editor sigue enlazado y no se pierde lo que guardes.
+  - La barra lateral muestra «☁ Sincronizado hace X min» o el aviso (sin conexión, llave caducada, contraseña distinta). Una sincronización correcta cuenta como copia de seguridad.
+  - No se sincronizan las fotos (siguen solo en el aparato). La página del cliente no cambia: sigue sin conectarse a nada.
+  - El envío por archivo («Enviar mis datos / Recibir datos») sigue disponible.
+- **Lista de la compra arreglada:** antes solo contaba la alternativa elegida de cada comida los 7 días. Ahora reparte por turnos todas las alternativas (como las rota el cliente), se elige para cuántos días (entreno y descanso por separado), se puede limitar a la elegida, los productos se tachan al tocarlos y lo que está en peso cocinado va marcado. Igual en la página del cliente.
+- **Móvil:** el menú muestra el nombre de cada sección; las tablas de clientes y alimentos se ven como tarjetas con todos los datos y botones a la vista (antes quedaban fuera de la pantalla).
+- **Actualizaciones más fiables:** el modo sin conexión pide siempre la versión nueva al servidor y los archivos llevan la versión en la dirección, para que el navegador no mezcle archivos viejos y nuevos.
+
 ### 1.19.0 · Sincronización campo a campo
 - **Arreglado:** al combinar datos entre aparatos se podía perder un cambio. Si en el móvil se editaba la ficha de un cliente (p. ej. las notas) y en el PC se le añadía un pesaje, al combinar ganaba la ficha entera del PC y se perdían las notas del móvil.
 - Ahora cada cliente, plan, alimento y plantilla guarda cuándo cambió cada campo (`_f`), y al combinar se queda con el valor más reciente **de cada campo**. Si los dos aparatos cambian el mismo campo, gana el último cambio. Los pesajes y las comidas fuera del plan se siguen sumando.

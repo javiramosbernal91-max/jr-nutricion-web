@@ -263,7 +263,8 @@ select option{background:var(--surface);color:var(--ink)}
 .pending-card ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.pending-card li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}.pending-card li span{font-weight:700;color:#fff;flex:1}.pending-card li small{color:#ffb067;font-size:10px}
 .shop-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0}
 .shop-group{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface-2)}.shop-group h3{font-size:12px;margin:0 0 6px;color:var(--cyan)}
-.shop-group ul{list-style:none;margin:0;padding:0}.shop-group li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:11px;color:var(--ink-2)}.shop-group li:last-child{border-bottom:0}.shop-group li strong{color:#fff;white-space:nowrap}
+.shop-group ul{list-style:none;margin:0;padding:0}.shop-group li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2);cursor:pointer;user-select:none}.shop-group li:last-child{border-bottom:0}.shop-group li strong{color:#fff;white-space:nowrap}
+.shop-group li.done{opacity:.45;text-decoration:line-through}.shop-tag{font-style:normal;font-size:10px;color:var(--orange,#ff9a3d);border:1px solid currentColor;border-radius:6px;padding:0 4px;margin-left:4px}
 .photos-box{padding-bottom:12px}
 .photo-note{font-size:11px;color:var(--muted);margin:4px 0 10px;line-height:1.5}
 .photo-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.photo-tools select,.photo-tools input[type=date]{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:8px 10px;font-size:12px}
@@ -365,3 +366,24 @@ select option{background:var(--surface);color:var(--ink)}
 .allergen-pill{display:inline-block;border-radius:20px;padding:1px 6px;font-size:8px;font-weight:700;background:rgba(255,211,25,.1);color:var(--yellow);border:1px solid rgba(255,211,25,.35)}
 .backup-reminder{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 16px;padding:12px 14px;border:1px solid rgba(255,211,25,.45);background:rgba(255,211,25,.08);border-radius:10px;font-size:12px;color:var(--ink)}
 .backup-reminder .row-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* 1.20.0 · Sincronización automática */
+.cloud-box{border-color:rgba(45,226,255,.45)}.cloud-steps{margin:8px 0 12px;padding-left:18px;display:grid;gap:12px}.cloud-steps li{line-height:1.5}.cloud-steps .btn{margin-bottom:6px;display:inline-flex}
+.cloud-steps code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px}.pill-new{font-size:10px;background:var(--magenta,#ff2fd1);color:#fff;border-radius:999px;padding:1px 7px;vertical-align:middle;margin-left:6px}
+.local-status.cloud-on span:last-child{color:var(--cyan,#2de2ff)}.local-status.cloud-error span:last-child{color:#ffb067}
+@media print{.cloud-box{display:none!important}}
+
+/* 1.20.0 · Menú con nombre en pantallas pequeñas y tablas en forma de tarjeta en el móvil */
+.nav-short{display:none}
+@media(max-width:1024px){.main-nav{gap:2px}.nav-link{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 7px;min-width:52px}.nav-text{display:none}.nav-short{display:block;font-size:10px;font-weight:700;letter-spacing:.02em;line-height:1}.nav-icon{font-size:17px;line-height:1.1}}
+@media(max-width:420px){.nav-link{min-width:0;padding:6px 5px}.nav-short{font-size:9.5px}.brand-mark{width:34px;height:34px;flex-basis:34px}}
+@media(max-width:700px){
+ .card-table thead{display:none}.card-table,.card-table tbody,.card-table tr{display:block;width:100%}
+ .card-table tr{padding:12px 14px;border-top:1px solid var(--line)}.card-table tbody tr:first-child{border-top:0}
+ .card-table td{display:inline-block;border:0!important;padding:3px 14px 3px 0;vertical-align:top}
+ .card-table td:first-child{display:block;padding-bottom:6px}
+ .card-table td[data-label]:not(:first-child):not(:last-child)::before{content:attr(data-label);display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+ .card-table td:last-child{display:block;padding-top:8px}.card-table .row-actions{display:flex;flex-wrap:wrap;gap:6px}
+ .card-table .row-action{padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px}
+ .table-wrap{overflow-x:visible}
+}
