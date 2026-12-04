@@ -391,3 +391,14 @@ select option{background:var(--surface);color:var(--ink)}
 /* 1.20.1 · Aviso de versión nueva */
 .update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:9000;display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);background:#1d0f2e;color:#fff;border:2px solid var(--cyan,#19f0ff);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6);font-size:14px}
 @media print{.update-banner{display:none!important}}
+
+/* 1.21.0 · «No le gusta» */
+.dislike-field{border-color:rgba(255,47,209,.4)!important;background:rgba(255,47,209,.05)!important}.dislike-field legend{color:var(--magenta,#ff2fd1)!important}
+.dislike-chip:has(input:checked){border-color:var(--magenta,#ff2fd1)!important;background:rgba(255,47,209,.14)!important}
+.dislike-add{display:flex;gap:8px;margin-top:10px}.dislike-add input{flex:1;min-width:0}
+.dislike-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.dislike-chips:empty{display:none}
+.dislike-term{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--magenta,#ff2fd1);border-radius:20px;padding:4px 4px 4px 11px;font-size:12px;color:#fff;background:rgba(255,47,209,.12)}
+.dislike-term small{color:var(--muted);font-size:10px}.dislike-remove{border:0;background:rgba(255,255,255,.1);color:#fff;border-radius:50%;width:22px;height:22px;line-height:20px;padding:0;font-size:14px}
+.exclusion-item.auto{opacity:.55}.exclusion-item em{font-style:normal;font-size:10px;color:var(--magenta,#ff2fd1)}
+.exclusion-fold>summary{cursor:pointer;color:var(--ink-2);font-size:13px;padding:6px 0}
+.dislike-badge{border-color:var(--magenta,#ff2fd1)!important;color:#ffb3ec!important}

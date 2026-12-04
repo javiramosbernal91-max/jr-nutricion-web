@@ -293,10 +293,41 @@ const clientAllergens = client => (Array.isArray(client?.allergens)?client.aller
 const allergenLabels = keys => keys.map(k=>ALLERGENS[k]).filter(Boolean);
 function allergenHit(client,f){const a=clientAllergens(client);return a.length?foodAllergens(f).filter(k=>a.includes(k)):[];}
 function manualExcluded(client){return Array.isArray(client?.excludedFoods)?client.excludedFoods:[];}
-function excludedSet(client){const s=new Set(manualExcluded(client));if(clientAllergens(client).length)state.foods.forEach(f=>{if(allergenHit(client,f).length)s.add(f.id);});return s;}
+/* 1.21.0 · «No le gusta»: palabras («brócoli», «atún») o grupos («@pescado») que el generador evita por gusto.
+   Una palabra coincide con una palabra entera del nombre (singular o plural, sin tildes); las recetas, por su nombre o sus ingredientes. */
+const DISLIKE_GROUPS = {
+  '@pescado':{label:'Pescado',test:f=>foodAllergens(f).includes('pescado')},
+  '@marisco':{label:'Marisco',test:f=>{const a=foodAllergens(f);return a.includes('crustaceos')||a.includes('moluscos');}},
+  '@huevo':{label:'Huevo',test:f=>foodAllergens(f).includes('huevo')},
+  '@lacteos':{label:'Lácteos',test:f=>foodAllergens(f).includes('leche')},
+  '@frutossecos':{label:'Frutos secos',test:f=>{const a=foodAllergens(f);return a.includes('frutos')||a.includes('cacahuete');}},
+  '@legumbres':{label:'Legumbres',re:/\b(legumbres?|garbanzos?|lentejas?|alubias?|judias? (blancas?|pintas?|rojas?|secas?)|frijol(es)?|habas?|guisantes?|soja texturizada|edamame|hummus|humus)\b/},
+  '@carneroja':{label:'Carne roja',re:/\b(ternera|vaca|buey|cordero|cerdo|lomo|solomillo de cerdo|jamon|cabrito|caballo|carne picada|hamburguesas?)\b/},
+  '@cerdo':{label:'Cerdo',re:/\b(cerdo|lomo|jamon|bacon|beicon|panceta|chorizo|salchichon|salchichas?|morcilla|sobrasada|lacon|torreznos?)\b/},
+  '@setas':{label:'Setas',re:/\b(setas?|champinones?|hongos?|boletus|niscalos?|shiitake)\b/},
+  '@picante':{label:'Picante',re:/\b(picantes?|guindilla|cayena|jalapenos?|chile|chili|sriracha|tabasco)\b/}
+};
+const dislikeWords = t => normalizeText(t).split(/[^a-z0-9ñ]+/).filter(Boolean);
+const sameWord = (a,b) => a===b||a+'s'===b||a+'es'===b||b+'s'===a||b+'es'===a;
+const sameTerm = (a,b) => {const x=dislikeWords(a),y=dislikeWords(b);return x.length===y.length&&x.every((w,i)=>sameWord(w,y[i]));};
+const dislikeWordMemo = new Map();
+function nameWords(name){let w=dislikeWordMemo.get(name);if(!w){w=dislikeWords(name);dislikeWordMemo.set(name,w);}return w;}
+function dislikeMatches(term,f,depth=0){
+  if(!f)return false;
+  const g=DISLIKE_GROUPS[term];
+  const own=g?(g.test?g.test(f):g.re.test(allergenText(`${f.name} ${f.brand||''}`))):(()=>{const tw=dislikeWords(term);if(!tw.length)return false;const nw=nameWords(`${f.name} ${f.brand||''}`);return tw.every(w=>nw.some(x=>sameWord(w,x)));})();
+  if(own)return true;
+  return !!(f.recipe&&depth<2&&(f.recipe.items||[]).some(it=>dislikeMatches(term,foodById(it.foodId),depth+1)));
+}
+function clientDislikes(client){return Array.isArray(client?.dislikes)?client.dislikes.filter(t=>typeof t==='string'&&t.trim()):[];}
+function dislikeLabel(term){return DISLIKE_GROUPS[term]?.label||term;}
+function dislikeHit(client,f){return clientDislikes(client).filter(t=>dislikeMatches(t,f));}
+function dislikeCount(term){return state.foods.filter(f=>dislikeMatches(term,f)).length;}
+function excludedSet(client){const s=new Set(manualExcluded(client));const al=clientAllergens(client).length,dl=clientDislikes(client).length;
+  if(al||dl)state.foods.forEach(f=>{if((al&&allergenHit(client,f).length)||(dl&&dislikeHit(client,f).length))s.add(f.id);});return s;}
 // Solo los marcados a mano (los excluidos por alérgeno se resumen por alérgeno, no uno a uno).
 function excludedNames(client){return manualExcluded(client).map(id=>foodById(id)?.name).filter(Boolean);}
-function excludedLabel(client,f){const h=allergenHit(client,f);return `${f?.name||''}${h.length?` (alérgeno: ${allergenLabels(h).join(', ')})`:''}`;}
+function excludedLabel(client,f){const h=allergenHit(client,f);const d=h.length?[]:dislikeHit(client,f);return `${f?.name||''}${h.length?` (alérgeno: ${allergenLabels(h).join(', ')})`:''}${d.length?` (no le gusta: ${d.map(dislikeLabel).join(', ')})`:''}`;}
 function dietConflicts(diet){
   const excluded=excludedSet(getClient(diet.clientId));const found=[];
   if(!excluded.size)return found;
@@ -834,7 +865,7 @@ function updatePlannerSummary(){
   const client=getClient($('#planner-client').value);const box=$('#planner-client-summary');
   if(!client){box.classList.add('hidden');$('#energy-explanation').textContent='Selecciona un cliente para calcular sus necesidades estimadas.';$('#energy-results').innerHTML='<div class="energy-result"><span>Metabolismo basal</span><strong>—</strong></div><div class="energy-result"><span>Gasto estimado</span><strong>—</strong></div><div class="energy-result accent-result"><span>Objetivo calórico</span><strong>—</strong></div>';$('#macro-targets').innerHTML='<div><span>Proteínas</span><strong>—</strong></div><div><span>Hidratos</span><strong>—</strong></div><div><span>Grasas</span><strong>—</strong></div><div><span>Calorías</span><strong>—</strong></div>';return;}
   box.classList.remove('hidden');const ex=excludedNames(client);
-  box.innerHTML=`<strong>${escapeHtml(client.name)}</strong> · ${client.age} años · ${fmt1(client.weight)} kg · ${fmt(client.height)} cm · ${escapeHtml(goalLabel(client.goal))}<div class="summary-exclusions">${clientAllergens(client).length?`<span class="excluded-badge">⚠ Alérgenos</span> ${escapeHtml(allergenLabels(clientAllergens(client)).join(', '))} · se excluyen ${fmt(excludedSet(client).size-ex.length)} alimentos/recetas que los llevan<br>`:''}${ex.length?`<span class="excluded-badge">Excluidos (${ex.length})</span> ${ex.map(escapeHtml).join(', ')}`:(clientAllergens(client).length?'':'Sin alimentos excluidos ni alérgenos marcados en la ficha.')}</div>${savedDietsHtml(client)}`;
+  box.innerHTML=`<strong>${escapeHtml(client.name)}</strong> · ${client.age} años · ${fmt1(client.weight)} kg · ${fmt(client.height)} cm · ${escapeHtml(goalLabel(client.goal))}<div class="summary-exclusions">${clientAllergens(client).length?`<span class="excluded-badge">⚠ Alérgenos</span> ${escapeHtml(allergenLabels(clientAllergens(client)).join(', '))} · se excluyen los alimentos/recetas que los llevan<br>`:''}${clientDislikes(client).length?`<span class="excluded-badge dislike-badge">🙅 No le gusta</span> ${escapeHtml(clientDislikes(client).map(dislikeLabel).join(', '))}<br>`:''}${ex.length?`<span class="excluded-badge">Excluidos (${ex.length})</span> ${ex.map(escapeHtml).join(', ')}`:(clientAllergens(client).length||clientDislikes(client).length?'':'Sin alimentos excluidos ni alérgenos marcados en la ficha.')}</div>${savedDietsHtml(client)}`;
   if($('#diet-goal').dataset.manual!=='true'){$('#diet-goal').value=client.goal||'maintenance';$('#calorie-adjust').value=GOALS[client.goal]?.adjustment??0;$('#rest-adjust').value=(GOALS[client.goal]?.adjustment??0)-10;}
   calculateAndRender();
 }
@@ -971,27 +1002,48 @@ function clientFormHtml(client={}){
       <p class="small-muted">Al marcar uno, el generador excluye <strong>todos</strong> los alimentos y recetas que lo llevan, también los que se añadan más adelante. La detección es orientativa (por el nombre del alimento y los ingredientes de las recetas): los platos preparados y productos de marca pueden llevar alérgenos que no aparecen en el nombre. Revisa siempre la etiqueta y el plan final.</p>
       <div class="allergen-grid">${Object.entries(ALLERGENS).map(([k,l])=>`<label class="allergen-chip"><input type="checkbox" name="allergens" value="${k}" ${clientAllergens(client).includes(k)?'checked':''}> ${escapeHtml(l)}</label>`).join('')}</div>
     </fieldset>
-    <fieldset class="field full exclusion-field"><legend>Alimentos excluidos (alergias, intolerancias o rechazos)</legend>
-      <p class="small-muted">El generador no usará los alimentos marcados y el editor los señalará si se añaden a mano. Los alimentos de marca o compuestos pueden contener alérgenos que no aparecen en el nombre: revisa siempre la etiqueta.</p>
-      <div class="exclusion-tools"><input type="search" id="exclusion-search" placeholder="Buscar alimento: leche, nuez, trigo, gamba…" aria-label="Buscar alimento para excluir" autocomplete="off"><label class="checkbox-line"><input type="checkbox" id="exclusion-only-checked"> Ver solo marcados</label><span class="small-muted" id="exclusion-count"></span></div>
-      <div class="exclusion-list">${exclusionChecklistHtml(excludedSet(client))}</div>
+    <fieldset class="field full exclusion-field dislike-field"><legend>🙅 No le gusta (se evita por gusto)</legend>
+      <p class="small-muted">Toca un grupo o escribe un alimento y pulsa «Añadir». El generador evita todos los alimentos y recetas que lo llevan en el nombre o en sus ingredientes (también las variantes de BEDCA y los que se añadan después). Si se añade uno a mano, el editor lo señala.</p>
+      <div class="allergen-grid">${Object.entries(DISLIKE_GROUPS).map(([k,g])=>`<label class="allergen-chip dislike-chip"><input type="checkbox" name="dislikes" value="${k}" ${clientDislikes(client).includes(k)?'checked':''}> ${escapeHtml(g.label)}</label>`).join('')}</div>
+      <div class="dislike-add"><input type="text" id="dislike-input" list="dislike-suggest" maxlength="40" autocomplete="off" placeholder="Ej.: brócoli, atún, champiñón, aguacate…" aria-label="Alimento que no le gusta"><button type="button" class="btn btn-secondary" id="dislike-add-btn">Añadir</button></div>
+      <datalist id="dislike-suggest">${[...new Set(state.foods.filter(f=>String(f.id).startsWith('f-')).map(f=>f.name.split(/[ ,(]/)[0]))].sort((a,b)=>a.localeCompare(b,'es')).map(n=>`<option value="${escapeHtml(n)}">`).join('')}</datalist>
+      <div class="dislike-chips" id="dislike-chips">${clientDislikes(client).filter(t=>!DISLIKE_GROUPS[t]).map(dislikeChipHtml).join('')}</div>
     </fieldset>
+    <details class="fold full exclusion-fold"${manualExcluded(client).length?' open':''}><summary>Excluir alimentos concretos uno a uno (intolerancias, etc.)${manualExcluded(client).length?` · ${manualExcluded(client).length} marcado(s)`:''}</summary>
+    <fieldset class="field full exclusion-field"><legend>Alimentos excluidos uno a uno</legend>
+      <p class="small-muted">El generador no usará los alimentos marcados y el editor los señalará si se añaden a mano. Los que ya quedan fuera por un alérgeno o por «No le gusta» salen marcados y en gris. Los alimentos de marca o compuestos pueden contener alérgenos que no aparecen en el nombre: revisa siempre la etiqueta.</p>
+      <div class="exclusion-tools"><input type="search" id="exclusion-search" placeholder="Buscar alimento: leche, nuez, trigo, gamba…" aria-label="Buscar alimento para excluir" autocomplete="off"><label class="checkbox-line"><input type="checkbox" id="exclusion-only-checked"> Ver solo marcados</label><span class="small-muted" id="exclusion-count"></span></div>
+      <div class="exclusion-list">${exclusionChecklistHtml(new Set(manualExcluded(client)),client)}</div>
+    </fieldset></details>
     <label class="field"><span>Cambiar el plan cada…</span><select name="planEvery"><option value="0">No avisar</option>${[1,2,3,4,6,8,10].map(n=>`<option value="${n}" ${Number(client.planEvery)===n?'selected':''}>${n} semana${n>1?'s':''}</option>`).join('')}</select></label>
     <label class="field"><span>WhatsApp del cliente (opcional)</span><input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="Con prefijo, p. ej. 34600111222" value="${escapeHtml(client.phone||'')}"></label>
     <details class="fold full"${client.sport||client.training||client.preferences||client.notes?' open':''}><summary>Más datos: deporte, entrenamiento, preferencias y notas</summary><div class="modal-form-grid">
     <label class="field"><span>Deporte</span><select name="sport"><option value="">Sin especificar</option>${G?G.SPORT_GROUPS.map(g=>`<optgroup label="${escapeHtml(g.label)}">${g.sports.map(([id,l])=>`<option value="${id}" ${client.sport===id?'selected':''}>${escapeHtml(l)}</option>`).join('')}</optgroup>`).join(''):''}</select></label>
     <label class="field"><span>Volumen de entrenamiento</span><select name="volume">${G?Object.entries(G.VOLUME).map(([k,v])=>`<option value="${k}" ${(client.volume||'moderate')===k?'selected':''}>${escapeHtml(v.label)}</option>`).join(''):''}</select></label>
     <label class="field full"><span>Entrenamiento y horarios</span><textarea name="training" rows="2" placeholder="Ej. Fuerza 4 días, boxeo 2 días; entrena a las 18:00">${escapeHtml(client.training||'')}</textarea></label>
-    <label class="field full"><span>Preferencias, alimentos rechazados y observaciones no clínicas</span><textarea name="preferences" rows="3" placeholder="Alimentos que no le gustan, horarios, hábitos…">${escapeHtml(client.preferences||'')}</textarea></label>
+    <label class="field full"><span>Preferencias y observaciones no clínicas</span><textarea name="preferences" rows="3" placeholder="Horarios, hábitos, cómo prefiere cocinar… (lo que no le gusta, mejor en «🙅 No le gusta»: así el generador lo evita)">${escapeHtml(client.preferences||'')}</textarea></label>
     <label class="field full"><span>Notas del entrenador</span><textarea name="notes" rows="2">${escapeHtml(client.notes||'')}</textarea></label>
     </div></details>
   </div><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button class="btn btn-primary" type="submit">${isEdit?'Guardar cambios':'Crear ficha'}</button></div></form>`;
 }
-function exclusionChecklistHtml(excluded){
+function exclusionChecklistHtml(excluded,client){
   return ['protein','carb','fat','fruitveg','other'].map(cat=>{
     const foods=state.foods.filter(f=>(f.category||'other')===cat);if(!foods.length)return '';
-    return `<div class="exclusion-group"><div class="exclusion-group-title">${categoryName(cat)}</div>${foods.map(f=>`<label class="exclusion-item"><input type="checkbox" name="excludedFoods" value="${escapeHtml(f.id)}" ${excluded.has(f.id)?'checked':''}> ${escapeHtml(f.name)}${f.source==='BEDCA'?' <small>BEDCA</small>':''}</label>`).join('')}</div>`;
+    return `<div class="exclusion-group"><div class="exclusion-group-title">${categoryName(cat)}</div>${foods.map(f=>{
+      const why=client?(allergenHit(client,f).length?'alérgeno':(dislikeHit(client,f).length?'no le gusta':'')):'';
+      return `<label class="exclusion-item${why?' auto':''}"><input type="checkbox" name="excludedFoods" value="${escapeHtml(f.id)}" ${excluded.has(f.id)||why?'checked':''} ${why?'disabled':''}> ${escapeHtml(f.name)}${f.source==='BEDCA'?' <small>BEDCA</small>':''}${why?` <em>${why}</em>`:''}</label>`;}).join('')}</div>`;
   }).join('');
+}
+function dislikeChipHtml(term){const n=dislikeCount(term);return `<span class="dislike-term"><input type="hidden" name="dislikes" value="${escapeHtml(term)}">${escapeHtml(term)} <small>${n?`${n} alimento${n===1?'':'s'}`:'ninguno en la base'}</small><button type="button" class="dislike-remove" aria-label="Quitar ${escapeHtml(term)}">×</button></span>`;}
+function bindDislikes(){
+  const input=$('#dislike-input');if(!input)return;const box=$('#dislike-chips');
+  const add=()=>{const term=input.value.trim().replace(/\s+/g,' ').slice(0,40);if(!term)return;
+    if([...box.querySelectorAll('input[name=dislikes]')].some(i=>sameTerm(i.value,term))){input.value='';toast(`«${term}» ya está en la lista.`);return;}
+    box.insertAdjacentHTML('beforeend',dislikeChipHtml(term));input.value='';input.focus();
+    if(!dislikeCount(term))toast(`«${term}» no coincide con ningún alimento de la base: revisa cómo está escrito.`);};
+  $('#dislike-add-btn').addEventListener('click',add);
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add();}});
+  box.addEventListener('click',e=>{const b=e.target.closest('.dislike-remove');if(b)b.closest('.dislike-term').remove();});
 }
 function bindExclusionSearch(){
   const input=$('#exclusion-search');if(!input)return;
@@ -1005,10 +1057,12 @@ function bindExclusionSearch(){
   input.addEventListener('input',filter);$('#exclusion-only-checked').addEventListener('change',filter);
   $('.exclusion-list').addEventListener('change',updateCount);updateCount();
 }
-function openClientModal(id){const client=id?getClient(id):null;openModal(client?'Editar cliente':'Nuevo cliente',clientFormHtml(client||{}));bindExclusionSearch();$('#client-form').addEventListener('submit',event=>{
+function openClientModal(id){const client=id?getClient(id):null;openModal(client?'Editar cliente':'Nuevo cliente',clientFormHtml(client||{}));bindExclusionSearch();bindDislikes();$('#client-form').addEventListener('submit',event=>{
   event.preventDefault();const form=new FormData(event.currentTarget);const data=Object.fromEntries(form.entries());
-  const obj={id:client?.id||uid(),name:data.name.trim(),sex:data.sex,age:Number(data.age),weight:Number(data.weight),height:Number(data.height),activity:Number(data.activity),goal:data.goal,sport:data.sport||'',volume:data.volume||'moderate',cut:client?.cut,training:data.training.trim(),preferences:data.preferences.trim(),restrictions:data.restrictions.trim(),excludedFoods:form.getAll('excludedFoods'),allergens:form.getAll('allergens').filter(k=>ALLERGENS[k]),notes:data.notes.trim(),phone:String(data.phone||'').replace(/\D/g,'').slice(0,15),planEvery:[1,2,3,4,6,8,10].includes(Number(data.planEvery))?Number(data.planEvery):0,weightHistory:[...(client?.weightHistory||[])],shareToken:client?.shareToken,updatedAt:new Date().toISOString()};
+  const obj={id:client?.id||uid(),name:data.name.trim(),sex:data.sex,age:Number(data.age),weight:Number(data.weight),height:Number(data.height),activity:Number(data.activity),goal:data.goal,sport:data.sport||'',volume:data.volume||'moderate',cut:client?.cut,training:data.training.trim(),preferences:data.preferences.trim(),restrictions:data.restrictions.trim(),excludedFoods:form.getAll('excludedFoods'),allergens:form.getAll('allergens').filter(k=>ALLERGENS[k]),dislikes:form.getAll('dislikes').map(t=>String(t).trim().slice(0,40)).filter(t=>t&&(t[0]!=='@'||DISLIKE_GROUPS[t])).filter((t,i,a)=>a.findIndex(u=>u===t||(t[0]!=='@'&&u[0]!=='@'&&sameTerm(u,t)))===i).slice(0,60),notes:data.notes.trim(),phone:String(data.phone||'').replace(/\D/g,'').slice(0,15),planEvery:[1,2,3,4,6,8,10].includes(Number(data.planEvery))?Number(data.planEvery):0,weightHistory:[...(client?.weightHistory||[])],shareToken:client?.shareToken,updatedAt:new Date().toISOString()};
   if(!obj.name||!Number.isFinite(obj.weight)||!Number.isFinite(obj.height)){toast('Revisa los campos obligatorios.');return;}
+  // Lo que ya excluye un alérgeno no se guarda como exclusión manual (si luego se desmarca el alérgeno, vuelve a estar disponible).
+  obj.excludedFoods=[...new Set(obj.excludedFoods)].filter(id=>{const f=foodById(id);return f&&!allergenHit(obj,f).length;});
   if(client){if(Number(client.weight)!==obj.weight){obj.weightHistory.push({id:uid(),date:todayISO(),weight:obj.weight,measures:{},note:'Actualización desde la ficha',source:'entrenador'});}state.clients=state.clients.map(c=>c.id===client.id?{...client,...obj}:c);state.diets.forEach(d=>{if(d.clientId===obj.id)d.clientName=obj.name;});toast('Ficha actualizada.');}
   else{obj.createdAt=new Date().toISOString();obj.weightHistory=[{id:uid(),date:todayISO(),weight:obj.weight,measures:{},note:'Peso inicial',source:'entrenador'}];state.clients.push(obj);toast('Cliente creado.');}
   saveState();closeModal();renderClients();renderDashboard();refreshPlannerClientSelect(obj.id);
@@ -1168,8 +1222,9 @@ function generateDiet(){
   const restrictions=String(client.restrictions||'').trim(), preferences=String(client.preferences||'').trim();
   const excluded=excludedNames(client);
   const alg=allergenLabels(clientAllergens(client));
-  if(restrictions||preferences||alg.length){
-    const msg=`Revisa antes de generar:\n\nRestricciones/alergias: ${restrictions||'No indicadas'}\nPreferencias: ${preferences||'No indicadas'}\nAlérgenos marcados: ${alg.length?`${alg.join(', ')} (se excluyen todos los alimentos y recetas que los llevan según su nombre; detección orientativa)`:'NINGUNO'}\nAlimentos excluidos en la ficha: ${excluded.length?excluded.join(', '):'NINGUNO MARCADO'}\n\nEl generador solo evita los alimentos marcados como excluidos; no interpreta el texto libre.${excluded.length?'':' Si hay alergias o intolerancias, marca primero los alimentos afectados en la ficha.'}\n\n¿Continuar?`;
+  const dis=clientDislikes(client).map(dislikeLabel);
+  if(restrictions||preferences||alg.length||dis.length){
+    const msg=`Revisa antes de generar:\n\nRestricciones/alergias: ${restrictions||'No indicadas'}\nPreferencias: ${preferences||'No indicadas'}\nNo le gusta: ${dis.length?`${dis.join(', ')} (se evitan los alimentos y recetas que los llevan)`:'nada indicado'}\nAlérgenos marcados: ${alg.length?`${alg.join(', ')} (se excluyen todos los alimentos y recetas que los llevan según su nombre; detección orientativa)`:'NINGUNO'}\nAlimentos excluidos en la ficha: ${excluded.length?excluded.join(', '):'NINGUNO MARCADO'}\n\nEl generador solo evita los alimentos marcados como excluidos; no interpreta el texto libre.${excluded.length?'':' Si hay alergias o intolerancias, marca primero los alimentos afectados en la ficha.'}\n\n¿Continuar?`;
     if(!confirm(msg))return;
   }
   const days=calculateAndRender();if(!days)return;

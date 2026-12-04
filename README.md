@@ -151,6 +151,12 @@ Abre esta carpeta como proyecto en Claude Code. El archivo `CLAUDE.md` contiene 
 
 ## Historial de cambios
 
+### 1.21.0 · «No le gusta» en la ficha del cliente
+- Nuevo bloque **🙅 No le gusta** en la ficha: grupos de un toque (pescado, marisco, huevo, lácteos, frutos secos, legumbres, carne roja, cerdo, setas, picante) y alimentos escritos a mano («brócoli», «atún»…), con el número de alimentos de la base que coinciden.
+- El generador evita todos los alimentos y recetas que lo llevan en el nombre o en sus ingredientes, también las variantes de BEDCA y los que se añadan después. Una palabra coincide con una palabra entera del nombre (singular/plural, sin tildes): «pan» no quita la avena. Si se añade uno a mano, el editor lo señala («no le gusta: Pescado»). El aviso antes de generar y el resumen del planificador lo muestran.
+- La lista de exclusión uno a uno queda plegada («Excluir alimentos concretos uno a uno») y muestra en gris lo que ya excluyen los alérgenos o «No le gusta».
+- **Arreglado:** al guardar una ficha con alérgenos, todos los alimentos con ese alérgeno se guardaban también como exclusión manual; si después se desmarcaba el alérgeno, seguían excluidos sin avisar. Ahora solo se guardan las exclusiones hechas a mano.
+
 ### 1.20.1 · Aviso de versión nueva
 - Al abrir la app (y al volver a ella) se compara la versión en uso con la publicada. Si hay una más nueva aparece «✨ Hay una versión nueva · Actualizar ahora», que la carga con un toque sin tocar los datos.
 - Si un aparato sigue sin actualizarse, comprueba la dirección: la oficial es https://javiramosbernal91-max.github.io/jr-nutricion-web/ (las copias antiguas de Netlify o Cloudflare ya no se actualizan y guardan sus propios datos).
