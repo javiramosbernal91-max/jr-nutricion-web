@@ -446,3 +446,5 @@ select option{background:var(--surface);color:var(--ink)}
 .week-table td small{display:block;color:var(--muted);font-size:8px}
 .week-table tbody th{white-space:nowrap;color:var(--muted);font-size:9px}
 @media print{.week-overview{display:none!important}}
+
+.mini-btn.done{color:var(--green,#3dffa8);border-color:var(--green,#3dffa8)}

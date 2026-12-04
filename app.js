@@ -2029,12 +2029,33 @@ function openReviewSummary(ids){
   openModal(ids.length>1?`Revisión de ${ids.length} clientes`:'Revisión importada',`<div class="review-list">${cards.join('')}</div><p class="small-muted">Datos aportados por el cliente: son mediciones caseras, interprétalas como tendencia. La sugerencia de kcal es orientativa; tú decides.</p><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button></div>`,{wide:true});
 }
 /* Recordatorio de la revisión por WhatsApp (al chat del cliente si su ficha tiene el número). */
+const daysSince=iso=>iso?Math.floor((Date.now()-Date.parse(iso))/86400000):null;
+function remindedTxt(c){const d=daysSince(c.remindedAt);return d!==null&&d<=14?(d===0?'avisado hoy':`avisado hace ${d} día${d===1?'':'s'}`):'';}
+function pendingClients(){
+  const today=isoDay(todayISO());
+  return state.clients.map(c=>{const last=sortedHistory(c).at(-1);return {c,days:last?today-isoDay(last.date):null};}).filter(r=>r.days===null||r.days>=7).sort((a,b)=>(b.days??999)-(a.days??999));
+}
 function remindClient(id){
-  const c=getClient(id);if(!c)return;const day=(REVIEW_DAYS[state.settings.reviewDay]||'lunes').toLowerCase();
-  const msg=`Hola ${firstName(c.name)} 👋 Toca la revisión semanal: pésate en ayunas, mídete y rellena cómo ha ido la semana en tu plan (pestaña «Medirme») y pulsa «Enviar por WhatsApp». ¡Gracias! 💪\n— ${state.settings.coachName||'JR Training Performance'}`;
+  const c=getClient(id);if(!c)return;
+  const last=sortedHistory(c).at(-1);const days=last?isoDay(todayISO())-isoDay(last.date):null;const name=firstName(c.name);
+  const how='pésate en ayunas, mídete y cuéntame cómo ha ido la semana en tu plan (pestaña «Medirme»), y pulsa «Enviar por WhatsApp».';
+  const intro=days===null?`Hola ${name} 👋 Aún no tengo ningún registro tuyo. Esta semana empezamos: ${how}`
+    :days>=14?`Hola ${name} 👋 Hace ${days} días que no sé de ti. Retomamos la revisión: ${how}`
+    :`Hola ${name} 👋 Toca la revisión semanal: ${how}`;
+  const msg=`${intro} ¡Gracias! 💪\n— ${state.settings.coachName||'JR Training Performance'}`;
   const phone=String(c.phone||'').replace(/\D/g,'');
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`,'_blank','noopener');
-  if(!phone)toast(`Elige el chat de ${firstName(c.name)} en WhatsApp. Si guardas su número en la ficha, irá directo.`);
+  if(!phone)toast(`Elige el chat de ${name} en WhatsApp. Si guardas su número en la ficha, irá directo.`);
+  c.remindedAt=new Date().toISOString();saveState();
+  document.querySelectorAll(`[data-action="remind-client"][data-id="${CSS.escape(id)}"]`).forEach(b=>{b.textContent='✓ Avisado';b.classList.add('done');});
+}
+/* 1.26.0 · Recordar a todos los pendientes: un botón por cliente (WhatsApp no permite abrir varios chats a la vez). */
+function openRemindAll(){
+  const rows=pendingClients();
+  const html=rows.length?`<p class="small-muted">Pulsa uno a uno: cada botón abre el chat de ese cliente con el mensaje escrito. Quien tenga el teléfono en su ficha irá directo; si no, eliges el chat.</p>
+    <div class="weekly-rows">${rows.map(({c,days})=>`<div class="weekly-row is-pending"><div class="wr-name"><strong>${escapeHtml(c.name)}</strong><small>${days===null?'Sin registros':`Último registro hace ${days} días`}${remindedTxt(c)?` · 📣 ${escapeHtml(remindedTxt(c))}`:''}${c.phone?'':' · sin teléfono en la ficha'}</small></div><div class="wr-actions"><button type="button" class="mini-btn" data-action="remind-client" data-id="${escapeHtml(c.id)}">📣 Recordar</button></div></div>`).join('')}</div>`
+    :'<p>✓ Todos tus clientes tienen un registro de los últimos 7 días.</p>';
+  openModal(`Recordar revisión · ${rows.length} pendiente(s)`,html+'<div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button></div>',{wide:true});
 }
 
 /* ===================== DOCUMENTO PDF ===================== */
@@ -2297,10 +2318,11 @@ function renderWeeklySummary(){
   const day=(REVIEW_DAYS[state.settings.reviewDay]||'Lunes').toLowerCase();
   box.innerHTML=`<section class="weekly-card"><div class="weekly-head"><strong>📅 Revisión semanal</strong><span>${pend?`<b class="warn-text">${pend} pendiente(s)</b> · `:'✓ Todos al día · '}${due?`<b class="warn-text">🔄 ${due} plan(es) por cambiar</b> · `:''}día de revisión: ${escapeHtml(day)} a las ${escapeHtml(state.settings.reviewTime||'09:00')}</span></div>
     <div class="weekly-rows">${rows.map(({c,w,days,pending})=>`<div class="weekly-row ${pending?'is-pending':''}">
-      <div class="wr-name"><strong>${escapeHtml(c.name)}</strong><small>${pending?(days===null?'Sin registros':`Pendiente · último hace ${days} días`):`✓ Recibido hace ${days} día${days===1?'':'s'}`}</small></div>
+      <div class="wr-name"><strong>${escapeHtml(c.name)}</strong><small>${pending?(days===null?'Sin registros':`Pendiente · último hace ${days} días${remindedTxt(c)?` · 📣 ${remindedTxt(c)}`:''}`):`✓ Recibido hace ${days} día${days===1?'':'s'}`}</small></div>
       <div class="wr-data"><span>${w.lastW?`⚖️ ${fmt1(w.lastW.weight)} kg${w.prevW?` <small>(${sign(w.lastW.weight-w.prevW.weight)})</small>`:''}`:'⚖️ —'}</span><span>📝 ${escapeHtml(checkinText(w.checkin))}</span>${w.off.length?`<span class="warn-text">🍔 ${w.off.length}</span>`:''}${trendBadge(w.trend)}${(()=>{const pc=cutPlan(c);return pc?`<span class="phase-chip">🎯 ${fmt1(c.phase.target)} kg · sem ${pc.nowWeek}/${pc.weeks} · ${escapeHtml(pc.status)}${pc.brkNow?' · ⏸ pausa':''}</span>`:'';})()}${(()=>{const d=planDue(c);return d?`<span class="trend-badge down">🔄 Plan de hace ${d.weeks} sem.</span>`:'';})()}</div>
       <div class="wr-actions">${pending?`<button type="button" class="mini-btn" data-action="remind-client" data-id="${escapeHtml(c.id)}">📣 Recordar</button>`:`<button type="button" class="mini-btn" data-action="weekly-report" data-id="${escapeHtml(c.id)}">📋 Valoración</button>`}${planDue(c)?`<button type="button" class="mini-btn" data-action="new-plan" data-id="${escapeHtml(c.id)}">🔄 Nuevo plan</button>`:''}<button type="button" class="mini-btn" data-action="track-client" data-id="${escapeHtml(c.id)}">Seguimiento</button></div>
     </div>`).join('')}</div>
+    ${pend>1?`<div class="structure-actions"><button type="button" class="mini-btn" data-action="remind-all">📣 Recordar a los ${pend} pendientes…</button></div>`:''}
     <p class="small-muted">La etiqueta de kcal es una sugerencia según la tendencia del peso de las últimas 3 semanas (orientativa; ábrela en «Seguimiento»).</p></section>`;
 }
 function weeklyReportText(client){
@@ -2355,6 +2377,7 @@ function bindEvents(){
     else if(action==='template-delete')deleteTemplate();
     else if(action==='weekly-report')openWeeklyReport(id);
     else if(action==='remind-client')remindClient(id);
+    else if(action==='remind-all')openRemindAll();
     else if(action==='import-review')openImportModal();
     else if(action==='new-plan')startNewPlan(id);
     else if(action==='phase-edit')openPhaseModal(id);
