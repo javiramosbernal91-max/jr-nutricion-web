@@ -2242,4 +2242,21 @@ function init(){
   $('#opt-quick').checked=state.settings.planQuick!==false;$('#opt-recipes').checked=state.settings.planRecipes!==false;if($('#opt-norepeat'))$('#opt-norepeat').checked=state.settings.planNoRepeat!==false;
   bindEvents();updateMetrics();renderDashboard();renderClients();renderFoods();renderStructureEditor();refreshPlannerClientSelect();renderTemplatePicker();
 }
+/* 1.20.1 · Aviso de versión nueva: compara la versión que se está usando con la publicada (CACHE de sw.js, pedida sin caché).
+   Si hay una más reciente, ofrece actualizar con un toque (borra solo la caché del modo sin conexión; los datos no se tocan). */
+const runningVersion=()=>(String($('.sidebar-version')?.textContent||'').match(/(\d+\.\d+\.\d+)/)||[])[1]||'';
+const newerVersion=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0);}return false;};
+async function forceUpdate(){try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
+let lastVersionCheck=0;
+async function checkForUpdate(){
+  if(!/^https?:$/.test(location.protocol)||Date.now()-lastVersionCheck<5*60*1000)return;lastVersionCheck=Date.now();
+  try{const r=await fetch('sw.js?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;const pub=((await r.text()).match(/jr-nutricion-(\d+\.\d+\.\d+)/)||[])[1];const cur=runningVersion();
+    if(!pub||!cur||!newerVersion(pub,cur)||$('#update-banner'))return;
+    const box=document.createElement('div');box.id='update-banner';box.className='update-banner';box.setAttribute('role','status');
+    box.innerHTML=`<span>✨ Hay una versión nueva de la app (<strong>${escapeHtml(pub)}</strong>; estás usando la ${escapeHtml(cur)}).</span><button type="button" class="btn btn-primary">Actualizar ahora</button>`;
+    box.querySelector('button').addEventListener('click',forceUpdate);document.body.append(box);
+  }catch(e){}
+}
+window.addEventListener('load',()=>setTimeout(checkForUpdate,1500));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForUpdate();});
 try{init();}catch(err){console.error(err);showFatal(`${err.message}${err.stack?` · ${String(err.stack).split('\n')[1]||''}`:''}`);}

@@ -151,6 +151,10 @@ Abre esta carpeta como proyecto en Claude Code. El archivo `CLAUDE.md` contiene 
 
 ## Historial de cambios
 
+### 1.20.1 · Aviso de versión nueva
+- Al abrir la app (y al volver a ella) se compara la versión en uso con la publicada. Si hay una más nueva aparece «✨ Hay una versión nueva · Actualizar ahora», que la carga con un toque sin tocar los datos.
+- Si un aparato sigue sin actualizarse, comprueba la dirección: la oficial es https://javiramosbernal91-max.github.io/jr-nutricion-web/ (las copias antiguas de Netlify o Cloudflare ya no se actualizan y guardan sus propios datos).
+
 ### 1.20.0 · Sincronización automática, lista de la compra y uso en el móvil
 - **☁️ Sincronización automática (opcional)** en ⚙ Ajustes, autorizada expresamente por el profesional: el móvil y el PC se sincronizan solos al abrir la app, al volver a ella y unos segundos después de cada cambio. Se activa una vez en cada aparato con una llave de GitHub (solo permiso «gist») y una contraseña.
   - Los datos se **cifran en el aparato** (AES-GCM 256, clave PBKDF2-SHA256 de 310 000 iteraciones) antes de subirse a un gist secreto de su cuenta: en GitHub solo hay un bloque cifrado. La llave y la contraseña se guardan solo en ese navegador (`jr-nutricion-cloud`), nunca en la copia JSON ni en la nube.

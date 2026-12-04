@@ -387,3 +387,7 @@ select option{background:var(--surface);color:var(--ink)}
  .card-table .row-action{padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px}
  .table-wrap{overflow-x:visible}
 }
+
+/* 1.20.1 · Aviso de versión nueva */
+.update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:9000;display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);background:#1d0f2e;color:#fff;border:2px solid var(--cyan,#19f0ff);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6);font-size:14px}
+@media print{.update-banner{display:none!important}}
