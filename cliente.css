@@ -41,7 +41,7 @@ h2{font-size:17px;margin:0 0 12px;color:#fff}
 
 /* Tarjetas */
 .card{background:linear-gradient(180deg,rgba(255,255,255,.03),transparent 60%),var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
-.day-switch{display:flex;gap:8px;margin:0 0 14px}
+.day-switch{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}.day-switch .day-btn{flex:1 1 30%;min-width:0}
 .day-btn{flex:1;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:12px;padding:10px;font-weight:800;cursor:pointer;text-align:left}
 .day-btn small{display:block;font-weight:600;color:var(--muted);font-size:12px}
 .day-btn.active{border-color:var(--cyan);color:#fff;box-shadow:var(--glow);background:linear-gradient(90deg,rgba(25,240,255,.12),transparent)}

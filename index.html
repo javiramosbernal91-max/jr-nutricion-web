@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Tipografías sin bloquear: la app se muestra al momento y cambia de letra cuando llegan (si llegan). -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="styles.css?v=1.24.0">
+  <link rel="stylesheet" href="styles.css?v=1.25.0">
 </head>
 <body>
   <noscript>
@@ -49,7 +49,7 @@
 
       <div class="sidebar-bottom">
         <div class="local-status"><span class="status-dot" aria-hidden="true"></span><span>Datos guardados solo en este dispositivo</span></div>
-        <div class="sidebar-version">JR NUTRITION · 1.24.0</div>
+        <div class="sidebar-version">JR NUTRITION · 1.25.0</div>
       </div>
     </aside>
 
@@ -197,6 +197,15 @@
                     <option value="train-rest">Día de entreno + día de descanso</option>
                   </select>
                 </label>
+              </div>
+              <div class="week-box">
+                <label class="checkbox-line"><input type="checkbox" id="opt-week"> <span><strong>📅 Semana completa</strong> · 7 días con platos distintos cada día</span></label>
+                <div id="week-days" class="hidden">
+                  <div class="small-muted">Marca los días de <strong>entrenamiento</strong>; el resto serán de descanso (con sus propias calorías).</div>
+                  <div class="wk-chips" role="group" aria-label="Días de entrenamiento">
+                    <label class="wk-chip"><input type="checkbox" class="wk-train" value="0"><span>Lun</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="1"><span>Mar</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="2"><span>Mié</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="3"><span>Jue</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="4"><span>Vie</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="5"><span>Sáb</span></label><label class="wk-chip"><input type="checkbox" class="wk-train" value="6"><span>Dom</span></label>
+                  </div>
+                </div>
               </div>
               <details class="fold" id="targets-fold">
                 <summary>Ajustar calorías, proteína y grasa</summary>
@@ -381,15 +390,15 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="base-jr.js?v=1.24.0"></script>
-  <script src="foods-bedca.js?v=1.24.0"></script>
-  <script src="logo.js?v=1.24.0"></script>
-  <script src="progreso.js?v=1.24.0"></script>
-  <script src="fotos.js?v=1.24.0"></script>
-  <script src="guias.js?v=1.24.0"></script>
-  <script src="recetas.js?v=1.24.0"></script>
-  <script src="codec.js?v=1.24.0"></script>
-  <script src="app.js?v=1.24.0"></script>
-  <script src="cloud.js?v=1.24.0"></script>
+  <script src="base-jr.js?v=1.25.0"></script>
+  <script src="foods-bedca.js?v=1.25.0"></script>
+  <script src="logo.js?v=1.25.0"></script>
+  <script src="progreso.js?v=1.25.0"></script>
+  <script src="fotos.js?v=1.25.0"></script>
+  <script src="guias.js?v=1.25.0"></script>
+  <script src="recetas.js?v=1.25.0"></script>
+  <script src="codec.js?v=1.25.0"></script>
+  <script src="app.js?v=1.25.0"></script>
+  <script src="cloud.js?v=1.25.0"></script>
 </body>
 </html>

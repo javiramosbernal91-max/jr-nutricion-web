@@ -92,6 +92,9 @@ const FASTING = {
 };
 const DEFAULT_FASTING = {mode:'none', start:'12:00', end:'20:00', notes:''};
 const DAY_LABELS = {all:'', train:'Día de entrenamiento', rest:'Día de descanso'};
+/* 1.25.0 · Semana completa: 7 días (id wk0…wk6) con `kind` 'train' o 'rest'. Todo lo que antes miraba day.id mira dayKind(day). */
+const WEEK_NAMES=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const dayKind = day => day.kind||day.id;
 /* Guías por deporte, corte de peso y suplementos (guias.js). */
 const G = window.JRGuides;
 const sportOf = client => (G&&client?.sport)?G.SPORTS[client.sport]||null:null;
@@ -710,9 +713,13 @@ function pickRecipeFor(type,excluded,rng,used,kcalT){
 function makeDiet(client, plan){
   const excluded=excludedSet(client);const warnings=[];
   const seed=Number.isFinite(plan.seed)?plan.seed:Math.floor(Math.random()*2147483647);const rng=mulberry32(seed);const rnd=()=>Math.floor(rng()*997);
-  const usedRecipes=new Set();const avoidDishes=plan.avoidDishes||new Set();const avoidRecipes=plan.avoidRecipes||new Set();
+  let usedRecipes=new Set();let avoidDishes=plan.avoidDishes||new Set();const avoidRecipes=plan.avoidRecipes||new Set();
+  const baseAvoid=avoidDishes;const recentDays=[];
   const days=plan.days.map(day=>{
-    let slots=plan.structure.filter(s=>!(day.id==='rest'&&MEAL_TYPES[s.type]?.training));
+    // Semana: cada día evita los platos y recetas de los dos días anteriores (variedad sin agotar la base).
+    let windowRecipes=new Set();
+    if(plan.week){const win=recentDays.slice(-2);avoidDishes=new Set([...baseAvoid,...win.flatMap(r=>[...r.dishes])]);windowRecipes=new Set(win.flatMap(r=>[...r.recipes]));usedRecipes=new Set(windowRecipes);}
+    let slots=plan.structure.filter(s=>!(dayKind(day)==='rest'&&MEAL_TYPES[s.type]?.training));
     if(!slots.length)slots=plan.structure;
     const total=slots.reduce((a,s)=>a+Number(s.share||0),0)||1;
     const meals=slots.map((slot,i)=>{
@@ -744,10 +751,11 @@ function makeDiet(client, plan){
       }
       return {id:`m${i+1}`,name:slot.name,type:slot.type,time:slot.time||'',share,selected:0,options};
     });
-    return {id:day.id,label:day.label,targets:{...day.targets},meals};
+    if(plan.week)recentDays.push({dishes:new Set(meals.flatMap(m=>m.options.map(o=>o.dish).filter(Boolean))),recipes:new Set([...usedRecipes].filter(x=>!windowRecipes.has(x)))});
+    return {id:day.id,...(day.kind?{kind:day.kind}:{}),label:day.label,targets:{...day.targets},meals};
   });
   return {id:uid(),version:2,clientId:client.id,clientName:client.name,goal:plan.goal||client.goal,name:plan.name||'Plan nutricional',notes:plan.notes||'',
-    createdAt:new Date().toISOString(),macro:plan.macro||null,days,targets:{...days[0].targets},fasting:{...DEFAULT_FASTING},freeMeals:[],supplements:[],warnings,
+    createdAt:new Date().toISOString(),macro:plan.macro||null,days,...(plan.week?{week:{train:[...plan.week.train]}}:{}),targets:{...days[0].targets},fasting:{...DEFAULT_FASTING},freeMeals:[],supplements:[],warnings,
     seed,plan:{structure:plan.structure.map(x=>({...x})),quick:!!plan.quick,useRecipes:!!plan.useRecipes}};
 }
 /* Totales de las alternativas seleccionadas en un día. */
@@ -922,7 +930,7 @@ function deleteDiet(id){
   saveState();updatePlannerSummary();toast('Plan eliminado.');
 }
 function plannerInputs(){
-  return {adjust:$('#calorie-adjust').value,rest:$('#rest-adjust').value,protein:$('#protein-factor').value,fatValue:$('#fat-value').value,fatMode:$('#fat-mode').value,twoDays:$('#day-mode').value==='train-rest'};
+  return {adjust:$('#calorie-adjust').value,rest:$('#rest-adjust').value,protein:$('#protein-factor').value,fatValue:$('#fat-value').value,fatMode:$('#fat-mode').value,week:!!$('#opt-week')?.checked,train:[...document.querySelectorAll('.wk-train:checked')].map(x=>Number(x.value)),twoDays:$('#day-mode').value==='train-rest'||!!$('#opt-week')?.checked};
 }
 function plannerDays(client){
   const i=plannerInputs();
@@ -930,7 +938,7 @@ function plannerDays(client){
   return i.twoDays?[{id:'train',label:DAY_LABELS.train,targets:train},{id:'rest',label:DAY_LABELS.rest,targets:calculateTargets(client,i.rest,i.protein,i.fatValue,i.fatMode)}]:[{id:'all',label:'',targets:train}];
 }
 function calculateAndRender(){
-  const twoDays=$('#day-mode').value==='train-rest';
+  const twoDays=$('#day-mode').value==='train-rest'||!!$('#opt-week')?.checked;
   $('#rest-adjust-field').classList.toggle('hidden',!twoDays);
   $('#fat-unit').textContent=$('#fat-mode').value==='pct'?'% de las kcal':'g por kg de peso';
   const client=getClient($('#planner-client').value);if(!client)return;
@@ -1264,14 +1272,18 @@ function generateDiet(){
     const msg=`Revisa antes de generar:\n\nRestricciones/alergias: ${restrictions||'No indicadas'}\nPreferencias: ${preferences||'No indicadas'}\nNo le gusta: ${dis.length?`${dis.join(', ')} (se evitan los alimentos y recetas que los llevan)`:'nada indicado'}\nAlérgenos marcados: ${alg.length?`${alg.join(', ')} (se excluyen todos los alimentos y recetas que los llevan según su nombre; detección orientativa)`:'NINGUNO'}\nAlimentos excluidos en la ficha: ${excluded.length?excluded.join(', '):'NINGUNO MARCADO'}\n\nEl generador solo evita los alimentos marcados como excluidos; no interpreta el texto libre.${excluded.length?'':' Si hay alergias o intolerancias, marca primero los alimentos afectados en la ficha.'}\n\n¿Continuar?`;
     if(!confirm(msg))return;
   }
-  const days=calculateAndRender();if(!days)return;
+  let days=calculateAndRender();if(!days)return;
   if(days.some(d=>d.targets.carbs<0)){toast('Con estas cifras los hidratos salen negativos. Baja la grasa o la proteína, o sube las calorías.');return;}
   const i=plannerInputs();
+  const week=i.week?{train:i.train}:null;
+  if(week){const tr=days.find(d=>d.id==='train'),re=days.find(d=>d.id==='rest');
+    days=WEEK_NAMES.map((n,k)=>{const t=i.train.includes(k);const b=t?tr:re;return {id:`wk${k}`,kind:t?'train':'rest',label:`${n} · ${t?'entreno':'descanso'}`,targets:{...b.targets}};});
+    if(!i.train.length&&!confirm('No has marcado ningún día de entrenamiento: los 7 días serán de descanso. ¿Continuar?'))return;}
   const structure=st.map(x=>({name:String(x.name).trim(),type:x.type,share:Number(x.share),time:x.time||''}));
   const quick=$('#opt-quick').checked,useRecipes=$('#opt-recipes').checked,noRepeat=$('#opt-norepeat')?.checked!==false;
-  state.settings.planQuick=quick;state.settings.planRecipes=useRecipes;state.settings.planNoRepeat=noRepeat;
+  state.settings.planWeek=!!$('#opt-week')?.checked;state.settings.planTrainDays=plannerInputs().train;state.settings.planQuick=quick;state.settings.planRecipes=useRecipes;state.settings.planNoRepeat=noRepeat;
   const hist=noRepeat?planHistoryAvoid(client.id):{avoidDishes:new Set(),avoidRecipes:new Set()};
-  const diet=makeDiet(client,{name:$('#diet-name').value.trim(),notes:$('#diet-notes').value.trim(),goal:$('#diet-goal').value,structure,days,quick,useRecipes,avoidDishes:hist.avoidDishes,avoidRecipes:hist.avoidRecipes,
+  const diet=makeDiet(client,{name:$('#diet-name').value.trim(),notes:$('#diet-notes').value.trim(),goal:$('#diet-goal').value,structure,days,quick,useRecipes,avoidDishes:hist.avoidDishes,avoidRecipes:hist.avoidRecipes,week,
     macro:{adjust:Number(i.adjust),rest:i.twoDays?Number(i.rest):null,protein:Number(i.protein),fatValue:days[0].targets.fatValue,fatMode:days[0].targets.fatMode}});
   state.settings.mealStructure=structure.map(x=>({...x}));
   state.diets.push(diet);saveState();currentDiet=diet;editingDietId=diet.id;currentDayId=diet.days[0].id;updatePlannerSummary();renderDietEditor();
@@ -1292,6 +1304,7 @@ function renderDietEditor(){
   const totals=activeTotals(day);const target=day.targets||{};
   const excluded=excludedSet(client);const conflicts=dietConflicts(diet);const warnings=Array.isArray(diet.warnings)?diet.warnings:[];
   editor.innerHTML=`<div class="diet-head"><div><div class="eyebrow">PROPUESTA EDITABLE · ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</div><h2>${escapeHtml(diet.name)}</h2><p>${escapeHtml(client?.name||diet.clientName||'Cliente')} · ${escapeHtml(goalLabel(diet.goal||client?.goal))}${diet.notes?` · ${escapeHtml(diet.notes)}`:''}</p></div><div class="diet-actions"><button type="button" class="btn btn-primary" data-action="share-diet">🔗 Enviar al cliente</button><button type="button" class="btn btn-secondary" data-action="reroll-diet" title="Cambia los alimentos de todo el plan manteniendo objetivos, comidas, ayuno, comidas libres y suplementos">🎲 Nuevas variantes</button><button type="button" class="btn btn-secondary" data-action="print-diet">PDF</button><details class="more-menu"><summary class="btn btn-ghost">⋯ Más</summary><div class="more-list"><button type="button" data-action="shopping-list">🛒 Lista de la compra</button><button type="button" data-action="save-template">⭐ Guardar como plantilla</button><button type="button" data-action="export-word">↓ Descargar Word</button><button type="button" data-action="save-diet">💾 Guardar cambios</button></div></details></div></div>
+  ${weekOverviewHtml(diet,day)}
   ${diet.days.length>1?`<div class="day-tabs" role="group" aria-label="Tipo de día">${diet.days.map(d=>`<button type="button" class="day-tab ${d.id===day.id?'active':''}" aria-pressed="${d.id===day.id}" data-action="select-day" data-day="${d.id}">${escapeHtml(dayTitle(d))}<small>${fmt(d.targets.kcal)} kcal objetivo</small></button>`).join('')}</div>`:''}
   <div class="diet-summary" id="diet-summary"><div class="summary-chip"><small>Calorías elegidas${diet.days.length>1?` · ${escapeHtml(day.label.replace('Día de ','').toLowerCase())}`:''}</small><strong>${fmt(totals.kcal)} kcal</strong></div><div class="summary-chip"><small>Proteínas</small><strong>${fmt1(totals.p)} g</strong></div><div class="summary-chip"><small>Hidratos</small><strong>${fmt1(totals.c)} g</strong></div><div class="summary-chip"><small>Grasas</small><strong>${fmt1(totals.f)} g</strong></div></div>
   ${(()=>{const st=supplementTotals(diet,day);return st.kcal>0?`<div class="supp-total">Con suplementos: <strong>${fmt(totals.kcal+st.kcal)} kcal</strong> · P ${fmt1(totals.p+st.p)} g · HC ${fmt1(totals.c+st.c)} g · G ${fmt1(totals.f+st.f)} g</div>`:'';})()}
@@ -1367,7 +1380,7 @@ function suppWarnings(sp,cat,client,diet){
   if(cat?.id==='creatine'&&sportOf(client)?.weightClass)out.push('Deporte con categoría de peso: la creatina puede subir algo el peso por agua; tenlo en cuenta en el corte.');
   return out;
 }
-const suppApplies = (sp,day) => sp.days==='all'||(sp.days==='train'&&(day.id==='train'||day.id==='all'))||(sp.days==='rest'&&(day.id==='rest'||day.id==='all'));
+const suppApplies = (sp,day) => {const k=dayKind(day);return sp.days==='all'||(sp.days==='train'&&(k==='train'||k==='all'))||(sp.days==='rest'&&(k==='rest'||k==='all'));};
 function supplementTotals(diet,day){
   return (diet.supplements||[]).filter(sp=>sp.foodId&&Number(sp.amount)>0&&suppApplies(sp,day)).reduce((a,sp)=>{const f=foodById(sp.foodId);if(!f)return a;const m=macroOf(f,sp.amount);a.kcal+=m.kcal;a.p+=m.p;a.c+=m.c;a.f+=m.f;return a;},{kcal:0,p:0,c:0,f:0});
 }
@@ -1421,6 +1434,24 @@ function recipeBreakdownHtml(option,diet){
     const rows=r.items.map(it=>{const x=foodById(it.foodId);return x?`<li><span>${escapeHtml(foodDisplayName(x))}</span><strong>${fmtQty(it.grams*k)} ${x.unit==='ml'?'ml':'g'}</strong></li>`:'';}).join('');
     return `<details class="recipe-detail" open><summary>🍳 ${escapeHtml(f.name)} · cantidades para ${escapeHtml(client.name||'esta persona')}</summary><ul class="recipe-ings">${rows}</ul>${r.notes?`<p class="recipe-steps">${escapeHtml(r.notes)}</p>`:''}<small class="small-muted">Pesa los ingredientes en crudo. Ya incluye lo necesario para cuadrar las macros de esta comida; el resto de filas de la alternativa son complementos.</small></details>`;
   }).join('');
+}
+/* 1.25.0 · Tabla semanal: filas = comidas, columnas = días; en cada celda, hora y plato de la alternativa elegida. */
+function weekGrid(diet){
+  if(!diet.week)return null;
+  const names=[];diet.days.forEach(d=>d.meals.forEach(m=>{if(!names.includes(m.name))names.push(m.name);}));
+  const dish=o=>o?(o.dish||o.ingredients.map(i=>foodDisplayName(foodById(i.foodId)||{name:'?'})).slice(0,3).join(', ')):'—';
+  return {names,rows:names.map(n=>diet.days.map(d=>{const m=d.meals.find(x=>x.name===n);if(!m)return null;return {time:m.time||'',text:dish(m.options[Math.min(m.selected||0,m.options.length-1)])};}))};
+}
+function weekOverviewHtml(diet,day){
+  const g=weekGrid(diet);if(!g)return '';
+  return `<details class="plan-panel week-overview" open><summary><span>📅 Semana</span><small>${diet.days.filter(d=>dayKind(d)==='train').length} día(s) de entreno</small></summary>
+    <div class="week-scroll"><table class="week-table"><thead><tr><th></th>${diet.days.map(d=>`<th class="${dayKind(d)==='train'?'train':'rest'} ${d.id===day.id?'sel':''}"><button type="button" data-action="select-day" data-day="${d.id}">${escapeHtml(d.label.split(' · ')[0].slice(0,3))}<small>${dayKind(d)==='train'?'entreno':'descanso'}</small></button></th>`).join('')}</tr></thead>
+    <tbody>${g.names.map((n,r)=>`<tr><th scope="row">${escapeHtml(n)}</th>${g.rows[r].map(c=>`<td>${c?`${c.time?`<small>${escapeHtml(c.time)}</small>`:''}${escapeHtml(c.text)}`:'<span class="small-muted">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="small-muted">Pulsa un día para editar sus comidas. Cada día lleva platos distintos a los de los dos días anteriores.</p></details>`;
+}
+function weekDocHtml(diet){
+  const g=weekGrid(diet);if(!g)return '';const esc=escapeHtml;
+  return `<h2>Semana</h2><table style="border-collapse:collapse;width:100%;font-size:8pt"><thead><tr><th style="border:1px solid #bbb;padding:3px"></th>${diet.days.map(d=>`<th style="border:1px solid #bbb;padding:3px;background:#eee">${esc(d.label.split(' · ')[0].slice(0,3))}<br>${dayKind(d)==='train'?'entreno':'descanso'}</th>`).join('')}</tr></thead><tbody>${g.names.map((n,r)=>`<tr><th style="border:1px solid #bbb;padding:3px;text-align:left">${esc(n)}</th>${g.rows[r].map(c=>`<td style="border:1px solid #bbb;padding:3px;vertical-align:top">${c?`${c.time?`<b>${esc(c.time)}</b> `:''}${esc(c.text)}`:'—'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 function renderMealCard(diet,day,meal,excluded=new Set()){
   const d=`data-day="${escapeHtml(day.id)}" data-meal="${escapeHtml(meal.id)}"`;
@@ -1542,8 +1573,8 @@ function shoppingTotals(diet,counts,rotate=true){
 }
 const fmtAmount = (v,unit) => v>=1000?`${fmt1(v/1000)} ${unit==='ml'?'L':'kg'}`:`${fmt(v)} ${unit}`;
 function openShoppingList(diet){
-  const two=diet.days.some(d=>d.id==='train');
-  const dayInputs=two?`<label class="field"><span>Días de entreno</span><input type="number" class="shop-days" data-day="train" min="0" max="14" step="1" value="4" inputmode="numeric"></label>
+  const wk=!!diet.week;const two=!wk&&diet.days.some(d=>dayKind(d)==='train');
+  const dayInputs=wk?`<div class="field"><span>Semana completa</span><small class="small-muted">Se suman los 7 días del plan (la alternativa elegida de cada comida).</small>${diet.days.map(d=>`<input type="hidden" class="shop-days" data-day="${escapeHtml(d.id)}" value="1">`).join('')}</div>`:two?`<label class="field"><span>Días de entreno</span><input type="number" class="shop-days" data-day="train" min="0" max="14" step="1" value="4" inputmode="numeric"></label>
       <label class="field"><span>Días de descanso</span><input type="number" class="shop-days" data-day="rest" min="0" max="14" step="1" value="3" inputmode="numeric"></label>`
     :`<label class="field"><span>¿Para cuántos días?</span><input type="number" class="shop-days" data-day="${escapeHtml(diet.days[0]?.id||'all')}" min="1" max="14" step="1" value="7" inputmode="numeric"></label>`;
   const html=`<div class="form-grid three-col shop-controls">${dayInputs}
@@ -1580,12 +1611,12 @@ function rerollDiet(diet){
   if(!confirm('Se cambiarán los alimentos de todas las comidas por otras combinaciones (se pierden los cambios manuales en los alimentos). Se mantienen objetivos, comidas, horas, ayuno, comidas libres y suplementos. ¿Continuar?'))return;
   const oldIds=diet.days[0].meals.map(m=>m.id);
   const nd=makeDiet(client,{name:diet.name,notes:diet.notes,goal:diet.goal,structure:diet.plan?.structure||structureFromDiet(diet),
-    days:diet.days.map(d=>({id:d.id,label:d.label,targets:d.targets})),macro:diet.macro,quick:!!diet.plan?.quick,useRecipes:!!diet.plan?.useRecipes,
+    days:diet.days.map(d=>({id:d.id,...(d.kind?{kind:d.kind}:{}),label:d.label,targets:d.targets})),week:diet.week||null,macro:diet.macro,quick:!!diet.plan?.quick,useRecipes:!!diet.plan?.useRecipes,
     // Nuevas variantes: evita los platos de este plan y del anterior del cliente.
     ...(()=>{const a=planHistoryAvoid(client.id,null,2);diet.days.forEach(day=>day.meals.forEach(m=>m.options.forEach(o=>{if(o.dish)a.avoidDishes.add(o.dish);})));return {avoidDishes:a.avoidDishes,avoidRecipes:a.avoidRecipes};})()});
   const newIds=nd.days[0].meals.map(m=>m.id);
   diet.freeMeals.forEach(fm=>{const k=oldIds.indexOf(fm.replaces);fm.replaces=k>=0&&newIds[k]?newIds[k]:'';});
-  diet.days=nd.days;diet.warnings=nd.warnings;diet.seed=nd.seed;diet.plan=nd.plan;
+  diet.days=nd.days;if(nd.week)diet.week=nd.week;diet.warnings=nd.warnings;diet.seed=nd.seed;diet.plan=nd.plan;
   saveState();renderDietEditor();toast('Nuevas variantes generadas. Revisa el plan antes de enviarlo.');
 }
 /* Recetas propias usadas en la dieta (para anexarlas al PDF, Word y enlace). */
@@ -1619,7 +1650,7 @@ function exportWord(diet){
   const free=diet.freeMeals.length?`<h2>Comidas libres</h2><ul>${diet.freeMeals.map(fm=>{const r=diet.days[0].meals.find(m=>m.id===fm.replaces);return `<li><strong>${esc(fm.name)}</strong>${fm.when?` · ${esc(fm.when)}`:''} · ${fm.times||1} vez/veces por semana${r?` · sustituye a ${esc(r.name)}`:''}${fm.notes?`<br>${esc(fm.notes)}`:''}</li>`;}).join('')}</ul>`:'';
   const suppHtml=supplementsDocHtml(diet,'word');
   const recipesHtml=recipesDocHtml(diet,'word');
-  const html=`<!doctype html><html><head><meta charset="utf-8"><title>${esc(diet.name)}</title><style>body{font-family:Arial,sans-serif;color:#1c1a3a;margin:32px;font-size:11pt}h1{font-size:22pt;color:#14123a;margin-bottom:4px}h1.day{font-size:17pt;color:#7b2cff;border-top:3px solid #ff2fd1;padding-top:10px;margin-top:30px}h2{font-size:14pt;color:#14123a;border-bottom:2px solid #ff2fd1;padding-bottom:5px;margin-top:24px}h3{font-size:11pt;margin:12px 0 6px;color:#3a3570}p{color:#4b4870}table{width:100%;border-collapse:collapse;margin:7px 0 16px;font-size:9pt}th,td{border:1px solid #dcdaf0;padding:6px;text-align:left}th{background:#f1f0fb}tfoot th{background:#fff4fc}.brand{letter-spacing:2px;color:#ff2fd1;font-weight:bold;font-size:9pt}.summary,.box{background:#f4f3fd;border-left:4px solid #00b8cc;padding:12px;margin:15px 0}.foot{margin-top:25px;font-size:8pt;color:#7d7aa0}</style></head><body><div class="brand">JR TRAINING PERFORMANCE · NUTRICIÓN DEPORTIVA</div><h1>${esc(diet.name)}</h1><p>Cliente: <strong>${esc(client?.name||diet.clientName||'')}</strong> · Fecha: ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</p>${diet.notes?`<p>Notas: ${esc(diet.notes)}</p>`:''}${fasting}${daysHtml}${free}${suppHtml}${recipesHtml}<p class="foot">Documento generado con JR Training Performance Nutrición. Valores estimados a partir de la base de alimentos configurada. Revisar gramajes, equivalencias, alergias, tolerancias y adecuación individual antes de entregar.</p></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><title>${esc(diet.name)}</title><style>body{font-family:Arial,sans-serif;color:#1c1a3a;margin:32px;font-size:11pt}h1{font-size:22pt;color:#14123a;margin-bottom:4px}h1.day{font-size:17pt;color:#7b2cff;border-top:3px solid #ff2fd1;padding-top:10px;margin-top:30px}h2{font-size:14pt;color:#14123a;border-bottom:2px solid #ff2fd1;padding-bottom:5px;margin-top:24px}h3{font-size:11pt;margin:12px 0 6px;color:#3a3570}p{color:#4b4870}table{width:100%;border-collapse:collapse;margin:7px 0 16px;font-size:9pt}th,td{border:1px solid #dcdaf0;padding:6px;text-align:left}th{background:#f1f0fb}tfoot th{background:#fff4fc}.brand{letter-spacing:2px;color:#ff2fd1;font-weight:bold;font-size:9pt}.summary,.box{background:#f4f3fd;border-left:4px solid #00b8cc;padding:12px;margin:15px 0}.foot{margin-top:25px;font-size:8pt;color:#7d7aa0}</style></head><body><div class="brand">JR TRAINING PERFORMANCE · NUTRICIÓN DEPORTIVA</div><h1>${esc(diet.name)}</h1><p>Cliente: <strong>${esc(client?.name||diet.clientName||'')}</strong> · Fecha: ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</p>${diet.notes?`<p>Notas: ${esc(diet.notes)}</p>`:''}${fasting}${weekDocHtml(diet)}${daysHtml}${free}${suppHtml}${recipesHtml}<p class="foot">Documento generado con JR Training Performance Nutrición. Valores estimados a partir de la base de alimentos configurada. Revisar gramajes, equivalencias, alergias, tolerancias y adecuación individual antes de entregar.</p></body></html>`;
   const blob=new Blob(['﻿',html],{type:'application/msword'});downloadBlob(blob,`${safeFilename(diet.name)}.doc`);toast('Documento Word compatible descargado.');
 }
 function safeFilename(name){return String(name||'plan-nutricional').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9-_]+/gi,'-').replace(/^-|-$/g,'').toLowerCase()||'plan-nutricional';}
@@ -2039,7 +2070,7 @@ function dietDocumentHtml(diet){
   ${diet.notes?`<p class="notes"><strong>Notas:</strong> ${esc(diet.notes)}</p>`:''}
   ${fasting}
   <p class="how">Elige una alternativa en cada comida. Las cantidades son en gramos (g) o mililitros (ml) y se refieren al alimento en el estado que indica su nombre (crudo, cocido, escurrido…).</p>
-  ${days}${free}${supplementsDocHtml(diet,'pdf')}${recipesHtml}
+  ${diet.week?`<section class="extra">${weekDocHtml(diet)}</section>`:''}${days}${free}${supplementsDocHtml(diet,'pdf')}${recipesHtml}
   <footer>Documento preparado por ${esc(state.settings.coachName)} · <span class="ig">@JR_TRAININGPERF</span>. Las cantidades y valores nutricionales son estimaciones basadas en tablas de composición (BEDCA y referencias orientativas) y pueden variar según marca, variedad y preparación. Ante cualquier duda, alergia o cambio en tu salud, consulta antes de seguir el plan.</footer>
   <script>${script}<\/script></body></html>`;
 }
@@ -2215,13 +2246,13 @@ function applyTemplate(){
   const copy=x=>JSON.parse(JSON.stringify(x));const warnings=[];
   const scale=g=>g<10?Math.round(g*10)/10:Math.max(5,Math.round(g/5)*5);
   const newDays=t.days.map(td=>{
-    const target=(days.find(d=>d.id===td.id)||days[0]).targets;const tt=td.targets||{};
+    const target=(days.find(d=>d.id===td.id)||days.find(d=>d.id===dayKind(td))||days[0]).targets;const tt=td.targets||{};
     const r=(a,b)=>Number(a)>0&&Number(b)>0?Math.min(3,Math.max(0.33,Number(a)/Number(b))):1;
     // Cada alimento se escala según su macro principal (proteína, hidratos o grasa); verdura y fruta, por las kcal.
     const k={protein:r(target.protein,tt.protein),carb:r(target.carbs,tt.carbs),fat:r(target.fat,tt.fat),other:r(target.kcal,tt.kcal)};
     const kOf=id=>{const f=foodById(id);return f&&!f.recipe&&k[f.category]?k[f.category]:k.other;};
     const meals=copy(td.meals).map(m=>({...m,options:m.options.map(o=>({...o,ingredients:o.ingredients.map(i=>({...i,grams:scale(Number(i.grams)*kOf(i.foodId))}))}))}));
-    const day={id:td.id,label:td.label,targets:{...target},meals};
+    const day={id:td.id,...(td.kind?{kind:td.kind}:{}),label:td.label,targets:{...target},meals};
     const tot=activeTotals(day);const lbl=td.label?`${td.label}: `:'';
     [['Proteína','p','protein'],['Hidratos','c','carbs'],['Grasa','f','fat']].forEach(([n,a,b])=>{const goal=Number(target[b]);if(goal>0&&Math.abs(tot[a]-goal)/goal>0.12)warnings.push(`${lbl}${n} ${fmt(tot[a])} g frente a ${fmt(goal)} g objetivo. Ajusta cantidades si hace falta.`);});
     return day;
@@ -2338,6 +2369,10 @@ function bindEvents(){
   ['#calorie-adjust','#protein-factor','#fat-value','#rest-adjust'].forEach(sel=>$(sel).addEventListener('input',calculateAndRender));
   $('#fat-mode').addEventListener('change',()=>{$('#fat-value').value=$('#fat-mode').value==='pct'?30:0.8;$('#fat-value').step=$('#fat-mode').value==='pct'?'1':'0.05';calculateAndRender();});
   $('#day-mode').addEventListener('change',calculateAndRender);
+  const syncWeekUi=()=>{$('#week-days').classList.toggle('hidden',!$('#opt-week').checked);if($('#opt-week').checked)$('#day-mode').value='train-rest';};
+  $('#opt-week').addEventListener('change',()=>{syncWeekUi();calculateAndRender();});
+  document.querySelectorAll('.wk-train').forEach(x=>x.addEventListener('change',()=>{state.settings.planTrainDays=plannerInputs().train;calculateAndRender();}));
+  $('#opt-week').checked=state.settings.planWeek===true;(state.settings.planTrainDays||[]).forEach(k=>{const c=document.querySelector(`.wk-train[value="${Number(k)}"]`);if(c)c.checked=true;});syncWeekUi();
   $('#meal-structure').addEventListener('input',handleStructureInput);$('#meal-structure').addEventListener('change',handleStructureInput);
   $('#add-recipe-btn').addEventListener('click',()=>openRecipeModal());$('#add-recipe-btn2').addEventListener('click',()=>openRecipeModal());
   $('#recipe-search').addEventListener('input',renderRecipes);$('#recipe-diet').addEventListener('change',renderRecipes);
