@@ -419,3 +419,11 @@ select option{background:var(--surface);color:var(--ink)}
 .chip-btn.active{color:var(--accent,#19f0ff);border-color:var(--accent,#19f0ff);box-shadow:0 0 10px rgba(25,240,255,.25)}
 .filter-chips .filter-select{margin-left:auto}
 @media(max-width:560px){.attn-row{flex-wrap:wrap}.attn-row .mini-btn{width:100%}.filter-chips .filter-select{margin-left:0;width:100%}}
+
+/* 1.23.1 · receta desglosada en el plan */
+.recipe-detail{margin:10px 0 0;border:1px solid var(--accent,#19f0ff);border-radius:10px;padding:10px 14px;background:rgba(25,240,255,.04)}
+.recipe-detail summary{cursor:pointer;font-weight:700;font-size:12px;color:var(--accent,#19f0ff)}
+.recipe-ings{list-style:none;margin:10px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 18px}
+.recipe-ings li{display:flex;justify-content:space-between;gap:10px;font-size:11px;border-bottom:1px dashed var(--line);padding:3px 0}
+.recipe-steps{font-size:11px;color:var(--muted);margin:6px 0}
+@media print{.recipe-detail{display:none}}

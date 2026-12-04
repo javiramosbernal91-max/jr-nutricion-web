@@ -729,9 +729,12 @@ function makeDiet(client, plan){
         // Receta como alternativa extra: entre varias candidatas se queda la que mejor cuadra (con su complemento).
         const kcalT=(day.targets.kcal||0)*share;let pool=recipePool(slot.type,excluded,new Set([...usedRecipes,...avoidRecipes]),kcalT);if(!pool.length)pool=recipePool(slot.type,excluded,usedRecipes,kcalT);
         for(let i=pool.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
-        let best=null;pool.slice(0,8).forEach(r=>{const o=recipeOption(r,target,slot,excluded);if(!best||o.err<best.o.err)best={r,o};});
-        if(best){options.push({label:`Alternativa ${options.length+1}`,recipe:true,dish:best.r.name,ingredients:best.o.ingredients});usedRecipes.add(best.r.id);}
-        else warnings.push(`${dl?`${dl} · `:''}${slot.name}: no hay ninguna receta con una ración adecuada para estas kcal (o sin alimentos excluidos); se mantiene la alternativa normal.`);
+        const nRec=pool.length>=3?2:1;
+        for(let n=0;n<nRec&&pool.length;n++){
+          let best=null;pool.slice(0,8).forEach(r=>{const o=recipeOption(r,target,slot,excluded);if(!best||o.err<best.o.err)best={r,o};});
+          if(best){options.push({label:`Alternativa ${options.length+1}`,recipe:true,dish:best.r.name,ingredients:best.o.ingredients});usedRecipes.add(best.r.id);pool=pool.filter(r=>r.id!==best.r.id);}
+        }
+        if(!options.some(o=>o.recipe))warnings.push(`${dl?`${dl} · `:''}${slot.name}: no hay ninguna receta con una ración adecuada para estas kcal (o sin alimentos excluidos); se mantiene la alternativa normal.`);
       }
       if(plan.quick){
         const qt=QUICK_TEMPLATES[['lunch','dinner'].includes(slot.type)?'main':'morning'];
@@ -1409,6 +1412,16 @@ function foodDatalistHtml(excluded){
   return `<datalist id="diet-food-list">${state.foods.map(f=>`<option value="${escapeHtml(toLabel.get(f.id))}"${excluded.has(f.id)?' label="⚠ EXCLUIDO EN LA FICHA"':(f.review?' label="Revisar valores de la fuente"':'')}></option>`).join('')}</datalist>`;
 }
 function foodIdFromLabel(text){return foodLabels.toId.get(String(text||'').trim());}
+/* 1.23.1 · Receta desglosada con las cantidades ya adaptadas a la persona (crudo, lo que hay que pesar). */
+function recipeBreakdownHtml(option,diet){
+  const client=getClient(diet.clientId)||{};
+  return option.ingredients.map(ing=>{
+    const f=foodById(ing.foodId);const r=f?.recipe;if(!r?.items?.length)return '';
+    const base=r.finalWeight||r.items.reduce((a,x)=>a+(Number(x.grams)||0),0)||0;if(!base)return '';const k=Number(ing.grams)/base;
+    const rows=r.items.map(it=>{const x=foodById(it.foodId);return x?`<li><span>${escapeHtml(foodDisplayName(x))}</span><strong>${fmtQty(it.grams*k)} ${x.unit==='ml'?'ml':'g'}</strong></li>`:'';}).join('');
+    return `<details class="recipe-detail" open><summary>🍳 ${escapeHtml(f.name)} · cantidades para ${escapeHtml(client.name||'esta persona')}</summary><ul class="recipe-ings">${rows}</ul>${r.notes?`<p class="recipe-steps">${escapeHtml(r.notes)}</p>`:''}<small class="small-muted">Pesa los ingredientes en crudo. Ya incluye lo necesario para cuadrar las macros de esta comida; el resto de filas de la alternativa son complementos.</small></details>`;
+  }).join('');
+}
 function renderMealCard(diet,day,meal,excluded=new Set()){
   const d=`data-day="${escapeHtml(day.id)}" data-meal="${escapeHtml(meal.id)}"`;
   const outside=meal.time&&!inFastingWindow(diet.fasting,meal.time);
@@ -1419,7 +1432,7 @@ function renderMealCard(diet,day,meal,excluded=new Set()){
       const m=macroOf(food,ing.grams);
       const isExcluded=excluded.has(food.id)||(food.recipe?.items||[]).some(it=>excluded.has(it.foodId));
       return `<tr class="${isExcluded?'excluded-row':''}"><td><input class="food-picker" list="diet-food-list" autocomplete="off" aria-label="Alimento (escribe para buscar)" value="${escapeHtml(foodLabels.toLabel.get(food.id)||food.name)}" data-role="ingredient-food" ${d} data-option="${oi}" data-index="${ii}"><div class="small-muted">${isExcluded?`<span class="excluded-badge">${excluded.has(food.id)?'Excluido en la ficha':'La receta lleva un excluido'}</span> `:''}${food.review?`<span class="review-badge" title="${escapeHtml(food.review)}">Revisar valores</span> `:''}${food.recipe?`<span class="source-pill recipe">Receta · ≈ ${fmt1(ing.grams/(rationWeight(food)||ing.grams))} ración(es)</span> `:''}</div></td><td><input type="number" min="0" max="1000" step="1" value="${ing.grams}" aria-label="Cantidad en ${food.unit==='ml'?'mililitros':'gramos'}" data-role="ingredient-grams" ${d} data-option="${oi}" data-index="${ii}"><span class="unit-suffix">${food.unit==='ml'?'ml':'g'}</span>${portionText(food,ing.grams)?`<small class="portion-hint">${escapeHtml(portionText(food,ing.grams))}</small>`:''}</td><td>${fmt(m.kcal)}</td><td>${fmt1(m.p)} g</td><td>${fmt1(m.c)} g</td><td>${fmt1(m.f)} g</td><td><button type="button" class="remove-ingredient" title="Eliminar ingrediente" aria-label="Eliminar ${escapeHtml(food.name)}" data-action="remove-ingredient" ${d} data-option="${oi}" data-index="${ii}">×</button></td></tr>`;
-    }).join('')}</tbody></table><div class="meal-foot"><div><input class="food-picker add-food-select" list="diet-food-list" autocomplete="off" placeholder="＋ Buscar alimento para añadir…" aria-label="Alimento para añadir (escribe para buscar)" data-role="add-food-select" ${d} data-option="${oi}"><button type="button" class="mini-btn" data-action="add-ingredient" ${d} data-option="${oi}">Añadir</button>${recipeSelectHtml(meal,d,oi)}</div><div class="food-total-note">Total alternativa: <strong>${fmt(sum.kcal)} kcal</strong> · P ${fmt1(sum.p)} / HC ${fmt1(sum.c)} / G ${fmt1(sum.f)} g</div></div></div>`;
+    }).join('')}</tbody></table>${recipeBreakdownHtml(option,diet)}<div class="meal-foot"><div><input class="food-picker add-food-select" list="diet-food-list" autocomplete="off" placeholder="＋ Buscar alimento para añadir…" aria-label="Alimento para añadir (escribe para buscar)" data-role="add-food-select" ${d} data-option="${oi}"><button type="button" class="mini-btn" data-action="add-ingredient" ${d} data-option="${oi}">Añadir</button>${recipeSelectHtml(meal,d,oi)}</div><div class="food-total-note">Total alternativa: <strong>${fmt(sum.kcal)} kcal</strong> · P ${fmt1(sum.p)} / HC ${fmt1(sum.c)} / G ${fmt1(sum.f)} g</div></div></div>`;
   }).join('')}</div></article>`;
 }
 const MEAL_TO_MOMENT = {breakfast:'breakfast',snack:'snack',afternoon:'snack',late:'snack',lunch:'main',dinner:'main',pre:'snack',post:'post'};
