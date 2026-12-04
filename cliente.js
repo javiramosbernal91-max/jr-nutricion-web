@@ -95,11 +95,32 @@
     };
   }
 
+  /* Enlace corto (#s=gist.id.clave): el plan está cifrado en un gist secreto del entrenador; la clave solo viaja en el enlace. */
+  async function fetchShared(s){
+    const m = /^([0-9a-f]{20,40})\.([a-z0-9]{8})\.([A-Za-z0-9_-]{22})$/.exec(String(s));
+    if(!m) throw new Error('El enlace está incompleto. Ábrelo entero o pide a tu entrenador que te lo reenvíe.');
+    if(!(window.crypto && crypto.subtle)) throw new Error('Este navegador no puede abrir el plan. Usa Chrome o Safari actualizados.');
+    let res; try { res = await fetch('https://api.github.com/gists/'+m[1], {cache:'no-store', headers:{Accept:'application/vnd.github+json'}}); }
+    catch(e){ throw new Error('No hay conexión para descargar tu plan. Inténtalo cuando tengas internet.'); }
+    if(res.status===403 || res.status===429) throw new Error('Demasiadas consultas seguidas. Inténtalo de nuevo en unos minutos.');
+    if(!res.ok) throw new Error('No se encuentra tu plan (el entrenador puede haber cambiado el enlace). Pídele que te lo reenvíe.');
+    const g = await res.json(); const f = g && g.files && g.files['p-'+m[2]+'.json'];
+    if(!f || typeof f.content!=='string') throw new Error('No se encuentra tu plan. Pide a tu entrenador que te lo reenvíe.');
+    const unb = t => Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+    try {
+      const p = JSON.parse(f.content);
+      const k = await crypto.subtle.importKey('raw', unb(m[3]), 'AES-GCM', false, ['decrypt']);
+      const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:unb(p.iv)}, k, unb(p.data));
+      return new TextDecoder().decode(bytes);
+    } catch(e){ throw new Error('El enlace no es válido (la clave no coincide). Pide a tu entrenador que te lo reenvíe.'); }
+  }
   async function loadPlan(){
     const params = new URLSearchParams(location.hash.slice(1));
     let code = params.get(JRCodec.PLAN_PARAM);
-    if(!code){ code = store.get(LAST_PLAN_KEY, null); }
-    if(!code){ showError('No se ha encontrado ningún plan. Abre el enlace completo que te ha enviado tu entrenador.'); return false; }
+    const shared = params.get('s'); let sharedErr = '';
+    if(!code && shared){ try { code = await fetchShared(shared); } catch(e){ sharedErr = e.message || ''; code = null; } }
+    if(!code){ code = store.get(LAST_PLAN_KEY, null); if(code && sharedErr) setTimeout(()=>toast('No se pudo actualizar el plan: se muestra la última copia guardada en este móvil.'),600); }
+    if(!code){ showError(sharedErr || 'No se ha encontrado ningún plan. Abre el enlace completo que te ha enviado tu entrenador.'); return false; }
     try { plan = sanitizePlan(await JRCodec.decode(code)); } catch(e){ plan = null; }
     if(!plan){ showError('El enlace está incompleto o dañado. Pide a tu entrenador que te lo envíe de nuevo y ábrelo completo.'); return false; }
     store.set(LAST_PLAN_KEY, code);

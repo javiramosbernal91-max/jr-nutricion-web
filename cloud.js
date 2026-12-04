@@ -135,7 +135,26 @@
       try{const r=await enable(root.querySelector('#cloud-token').value,root.querySelector('#cloud-pass').value);toast(r.existed?'☁ Conectado: se han combinado tus datos con los de tu otro aparato.':'☁ Sincronización activada. Ahora actívala en tu otro aparato con la misma contraseña.');mountSettings(root);}
       catch(err){cfg=null;store();status={state:'off',at:null,msg:''};paint();st.textContent='⚠ '+err.message;btn.disabled=false;}});
   }
-  window.JRCloud={schedule,syncNow,mountSettings,enabled:()=>!!cfg,_seal:seal,_open:open};
+  /* 1.27.0 · Enlaces cortos del plan. El plan (ya comprimido) se cifra con una clave aleatoria de 128 bits que viaja SOLO en el enlace
+     (nunca llega a GitHub) y se sube a un gist secreto aparte. Mismo enlace al actualizar el plan. La página del cliente lo descarga y lo descifra. */
+  const b64u=buf=>b64(buf).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const unb64u=s=>unb64(s.replace(/-/g,'+').replace(/_/g,'/'));
+  const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>'abcdefghijklmnopqrstuvwxyz0123456789'[x%36]).join('');
+  async function publishPlan(code,planId){
+    if(!cfg)throw new Error('La sincronización con GitHub no está activa.');
+    if(!(crypto&&crypto.subtle))throw new Error('Este navegador no puede cifrar el enlace.');
+    cfg.links=cfg.links||{};const L=cfg.links[planId]||{lid:rnd(8),key:b64u(crypto.getRandomValues(new Uint8Array(16)))};
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const k=await crypto.subtle.importKey('raw',unb64u(L.key),'AES-GCM',false,['encrypt']);
+    const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(code));
+    const content=JSON.stringify({app:'jr-nutricion-plan',v:1,iv:b64u(iv),data:b64u(ct)});const name=`p-${L.lid}.json`;
+    let gid=cfg.linksGist;
+    if(gid){const r=await gh('PATCH','/gists/'+gid,cfg.token,{files:{[name]:{content}}});if(!r)gid=null;}
+    if(!gid){const r=await gh('POST','/gists',cfg.token,{description:'JR Nutrición · planes para clientes (cifrados)',public:false,files:{[name]:{content}}});if(!r||!r.id)throw new Error('GitHub no ha creado el archivo del enlace.');gid=r.id;cfg.linksGist=gid;}
+    cfg.links[planId]=L;store();
+    return `${gid}.${L.lid}.${L.key}`;
+  }
+  window.JRCloud={schedule,syncNow,mountSettings,publishPlan,enabled:()=>!!cfg,_seal:seal,_open:open};
   // Arranque: sincroniza al abrir, al volver a la app y al recuperar conexión; refresca el «hace X min».
   function start(){paint();if(!cfg)return;syncNow();
     document.addEventListener('visibilitychange',()=>{if(!cfg)return;if(document.visibilityState==='visible'){if(!cfg.lastSync||Date.now()-new Date(cfg.lastSync).getTime()>20000)syncNow();}else if(timer){clearTimeout(timer);syncNow();}});

@@ -1898,10 +1898,14 @@ async function openShareModal(diet){
   if(!client.shareToken){client.shareToken=randomToken();saveState();}
   let code;
   try{code=await JRCodec.encode(buildPlanPayload(diet,client));}catch(err){console.error(err);toast('No se pudo generar el enlace.');return;}
-  const link=`${state.settings.clientPageUrl}#${JRCodec.PLAN_PARAM}=${code}`;
+  // 1.27.0: con la sincronización de GitHub activa se intenta un enlace corto (plan cifrado en un gist secreto); si falla, el largo de siempre.
+  let short=null,shortErr='';
+  if(window.JRCloud?.enabled()){try{short=await JRCloud.publishPlan(code,diet.id);}catch(err){console.warn(err);shortErr=err.message||'';}}
+  const link=short?`${state.settings.clientPageUrl}#s=${short}`:`${state.settings.clientPageUrl}#${JRCodec.PLAN_PARAM}=${code}`;
   const preview=`${new URL('cliente.html',location.href).href}#${JRCodec.PLAN_PARAM}=${code}`;
   const message=`Hola ${firstName(client.name)} 👋 Aquí tienes tu plan «${diet.name}». Desde el mismo enlace puedes apuntar tu peso y medidas y enviármelos.\n(Si al tocarlo no se abre, mantenlo pulsado y elige «Abrir», o cópialo entero en Safari o Chrome.)\n\n${link}`;
   const html=`<p class="small-muted">Enlace del plan <strong>${escapeHtml(diet.name)}</strong> para <strong>${escapeHtml(client.name)}</strong> (${fmt(link.length)} caracteres).</p>
+    ${short?'<p class="small-muted">🔗 <strong>Enlace corto</strong>: el plan va cifrado en tu GitHub y la clave solo está en el enlace. Si editas el plan y vuelves a pulsar «Enviar al cliente», el enlace es el mismo y el cliente verá la versión nueva.</p>':(window.JRCloud?.enabled()?`<div class="diet-alert danger">No se pudo crear el enlace corto${shortErr?` (${escapeHtml(shortErr)})`:''}. Te dejo el enlace largo, que funciona igual.</div>`:'<p class="small-muted">Para tener enlaces cortos, activa la sincronización con GitHub en Ajustes.</p>')}
     <label class="field"><span>Enlace</span><textarea id="share-link" rows="4" readonly>${escapeHtml(link)}</textarea></label>
     <div class="share-actions"><button type="button" class="btn btn-primary" id="share-copy">Copiar enlace</button><a class="btn btn-secondary" id="share-whatsapp" target="_blank" rel="noopener noreferrer" href="https://wa.me/${String(client.phone||'').replace(/\D/g,'')}?text=${encodeURIComponent(message)}">Enviar por WhatsApp</a><a class="btn btn-ghost" target="_blank" rel="noopener" href="${escapeHtml(preview)}">Vista previa</a></div>
     <div class="allergy-warning"><strong>Ten en cuenta:</strong> el enlace contiene una copia del plan y el nombre de pila del cliente. Quien lo tenga podrá verlo, así que envíalo solo a la persona interesada. Si cambias la dieta, genera y envía un enlace nuevo. Los registros que te envíe el cliente se añaden con <strong>Importar registro</strong>.</div>
