@@ -104,11 +104,18 @@ let state = loadState();
    un mismo cliente se suman (no se pierden los importados en el móvil ni los del PC). */
 const SYNC_LISTS = ['clients','diets','foods','templates'];
 let syncSnap = new Map();
+// 1.19.0: además de updatedAt, cada registro guarda cuándo cambió cada campo (x._f = {campo: fecha}).
+// Así, si en el móvil se editan las notas y en el PC se añade un pesaje al mismo cliente, al combinar se conservan las dos cosas.
+const SYNC_META = new Set(['updatedAt','_f']);
+function syncFields(x){const o={};Object.keys(x).forEach(k=>{if(!SYNC_META.has(k))o[k]=JSON.stringify(x[k]);});return o;}
 function stampChanges(){
   const now=new Date().toISOString();const seen=new Map();const first=!syncSnap.size;
-  SYNC_LISTS.forEach(l=>(state[l]||[]).forEach(x=>{if(!x||!x.id)return;const {updatedAt,...rest}=x;const j=JSON.stringify(rest);const k=`${l}:${x.id}`;
-    if(!first){const prev=syncSnap.get(k);if(prev!==j&&(prev!==undefined||!String(x.id).startsWith('bedca-')))x.updatedAt=now;}
-    seen.set(k,j);}));
+  SYNC_LISTS.forEach(l=>(state[l]||[]).forEach(x=>{if(!x||!x.id)return;const k=`${l}:${x.id}`;const cur=syncFields(x);
+    if(!first){const prev=syncSnap.get(k);
+      if(prev===undefined){if(!String(x.id).startsWith('bedca-'))x.updatedAt=now;}
+      else{const changed=[...new Set([...Object.keys(prev),...Object.keys(cur)])].filter(f=>prev[f]!==cur[f]);
+        if(changed.length){if(!x._f)x._f={_base:String(x.updatedAt||x.createdAt||'')};changed.forEach(f=>{x._f[f]=now;});x.updatedAt=now;}}}
+    seen.set(k,cur);}));
   syncSnap=seen;
 }
 function markDeleted(l,id){if(!id)return;state.deleted=(state.deleted||[]).filter(d=>!(d.l===l&&d.id===id));state.deleted.push({l,id,at:new Date().toISOString()});if(state.deleted.length>3000)state.deleted=state.deleted.slice(-3000);}
@@ -117,14 +124,21 @@ function syncMerge(data){
   const del=new Map();[...(state.deleted||[]),...(Array.isArray(data.deleted)?data.deleted:[])].forEach(d=>{if(d&&d.id&&d.l){const k=`${d.l}:${d.id}`;if(!del.has(k)||String(del.get(k).at)<String(d.at))del.set(k,d);}});
   const gone=(l,x)=>{const d=del.get(`${l}:${x.id}`);return !!d&&String(d.at)>=stamp(x);};
   const unionById=(a,b,l)=>{const m=new Map();[...(a||[]),...(b||[])].forEach(e=>{if(e&&e.id&&!del.has(`${l}:${e.id}`)&&!m.has(e.id))m.set(e.id,e);});return [...m.values()];};
+  // Campo a campo: gana el valor cambiado más tarde. Sin fecha de campo (copias anteriores a 1.19.0) cuenta la del registro.
+  const fstamp=(x,f)=>String(x._f?.[f]||x._f?._base||stamp(x));
+  const mergeRecord=(cur,x)=>{
+    const out={},fs={};let base=String(cur._f?._base||'');if(String(x._f?._base||'')>base)base=String(x._f._base);
+    [...new Set([...Object.keys(cur),...Object.keys(x)])].filter(f=>!SYNC_META.has(f)).forEach(f=>{
+      const a=fstamp(cur,f),b=fstamp(x,f);const src=b>a?x:cur;if(f in src)out[f]=src[f];fs[f]=b>a?b:a;});
+    out._f={_base:base,...fs};const s1=stamp(cur),s2=stamp(x);out.updatedAt=s2>s1?s2:s1;return out;};
   const res={added:0,updated:0,removed:0};
   SYNC_LISTS.forEach(l=>{
     const mine=state[l]||(state[l]=[]);const idx=new Map(mine.map((x,i)=>[x.id,i]));
     (Array.isArray(data[l])?data[l]:[]).forEach(raw=>{if(!raw||!raw.id||gone(l,raw))return;const x=JSON.parse(JSON.stringify(raw));
       if(!idx.has(x.id)){mine.push(x);idx.set(x.id,mine.length-1);res.added++;return;}
-      const i=idx.get(x.id),cur=mine[i];let win=cur;
-      if(stamp(x)>stamp(cur)){win=x;res.updated++;}
+      const i=idx.get(x.id),cur=mine[i];const win=mergeRecord(cur,x);
       if(l==='clients'){win.weightHistory=unionById(cur.weightHistory,x.weightHistory,'weights');win.offplan=unionById(cur.offplan,x.offplan,'offplan');syncClientWeight(win);}
+      if(JSON.stringify(syncFields(win))!==JSON.stringify(syncFields(cur)))res.updated++;
       mine[i]=win;});
     const before=mine.length;state[l]=mine.filter(x=>!gone(l,x));res.removed+=before-state[l].length;
   });
