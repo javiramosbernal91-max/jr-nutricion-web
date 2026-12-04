@@ -402,3 +402,20 @@ select option{background:var(--surface);color:var(--ink)}
 .exclusion-item.auto{opacity:.55}.exclusion-item em{font-style:normal;font-size:10px;color:var(--magenta,#ff2fd1)}
 .exclusion-fold>summary{cursor:pointer;color:var(--ink-2);font-size:13px;padding:6px 0}
 .dislike-badge{border-color:var(--magenta,#ff2fd1)!important;color:#ffb3ec!important}
+
+/* 1.23.0 · Panel = qué atender hoy (lista) · Clientes = base completa con filtros */
+.attn-list{display:grid;gap:8px}
+.attn-row{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--orange,#ff8a2b);border-radius:10px;padding:11px 14px}
+.attn-main{flex:1;min-width:0}.attn-main strong{font-size:13px}
+.attn-flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.attn-flag{font-size:9px;font-weight:700;letter-spacing:.3px;padding:3px 8px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}
+.attn-flag.warn{color:var(--orange,#ff8a2b);border-color:currentColor}
+.attn-flag.info{color:var(--accent,#19f0ff);border-color:currentColor}
+.attn-flag.ok{color:var(--green,#3dffa8);border-color:currentColor}
+.attn-ok{background:var(--surface);border:1px dashed var(--green,#3dffa8);color:var(--green,#3dffa8);border-radius:10px;padding:16px;font-weight:700;font-size:12px}
+.filter-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.chip-btn{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:20px;padding:7px 12px;font-size:11px;font-weight:700}
+.chip-btn:hover{color:var(--ink)}
+.chip-btn.active{color:var(--accent,#19f0ff);border-color:var(--accent,#19f0ff);box-shadow:0 0 10px rgba(25,240,255,.25)}
+.filter-chips .filter-select{margin-left:auto}
+@media(max-width:560px){.attn-row{flex-wrap:wrap}.attn-row .mini-btn{width:100%}.filter-chips .filter-select{margin-left:0;width:100%}}

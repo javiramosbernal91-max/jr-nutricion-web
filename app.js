@@ -845,16 +845,32 @@ function renderBackupReminder(){
 function renderDashboard(){
   renderBackupReminder();updateMetrics();renderPendingReviews();renderWeeklySummary();renderClientsChart();
   const wrap=$('#recent-clients');
-  if(!state.clients.length){wrap.innerHTML=`<div class="empty-state" style="grid-column:1/-1"><div class="empty-symbol">◎</div><h3>Empieza creando una ficha</h3><p>Cuando registres clientes, aparecerán aquí sus accesos rápidos.</p><button class="btn btn-primary" data-action="new-client">＋ Nuevo cliente</button></div>`;return;}
-  wrap.innerHTML=state.clients.slice(-6).reverse().map(client=>{
-    const diets=state.diets.filter(d=>d.clientId===client.id).length;
-    return `<article class="client-card"><div class="client-card-top"><div class="avatar">${escapeHtml(initials(client.name))}</div><div><div class="client-card-name">${escapeHtml(client.name)}</div><div class="client-card-goal">${escapeHtml(goalLabel(client.goal))}${sportOf(client)?` · ${escapeHtml(sportOf(client).label)}`:''}</div></div></div><div class="client-card-meta"><span>${fmt(client.weight)} kg</span><span>${fmt(client.height)} cm</span><span>${diets} plan(es)</span></div><div class="client-card-actions"><button class="mini-btn" data-action="edit-client" data-id="${client.id}">Ver ficha</button><button class="mini-btn" data-action="track-client" data-id="${client.id}">Seguimiento</button><button class="mini-btn" data-action="plan-client" data-id="${client.id}">Crear dieta</button>${sportOf(client)?.weightClass?`<button class="mini-btn" data-action="cut-client" data-id="${client.id}">🥊 Corte</button>`:''}</div></article>`;
-  }).join('');
+  if(!state.clients.length){wrap.innerHTML=`<div class="empty-state"><div class="empty-symbol">◎</div><h3>Empieza creando una ficha</h3><p>Cuando registres clientes, aquí verás qué necesita tu atención cada día.</p><button class="btn btn-primary" data-action="new-client">Crear primer cliente</button></div>`;return;}
+  const rows=state.clients.map(c=>({c,st:clientStatus(c)})).filter(r=>r.st.flags.length).sort((a,b)=>b.st.score-a.st.score).slice(0,6);
+  if(!rows.length){wrap.innerHTML='<div class="attn-ok">✔ Todo al día: todos tus clientes tienen plan y pesaje reciente.</div>';return;}
+  wrap.innerHTML=rows.map(({c,st})=>`<article class="attn-row"><div class="avatar">${escapeHtml(initials(c.name))}</div><div class="attn-main"><strong>${escapeHtml(c.name)}</strong><div class="attn-flags">${st.flags.map(f=>`<span class="attn-flag ${f.k}">${escapeHtml(f.t)}</span>`).join('')}</div></div><button class="mini-btn" data-action="${st.flags[0].act}" data-id="${c.id}">${escapeHtml(st.flags[0].btn)}</button></article>`).join('');
 }
+/* 1.23.0 · Estado de cada cliente: alimenta el Panel (qué mirar hoy) y los filtros de Clientes. */
+function clientStatus(c){
+  const flags=[];let score=0;const now=Date.now();
+  const h=sortedHistory(c);const last=h.at(-1);const days=last?Math.floor((now-new Date(`${last.date}T12:00:00`).getTime())/86400000):null;
+  const plans=state.diets.filter(d=>d.clientId===c.id).length;
+  if(!plans){flags.push({k:'warn',t:'Sin plan',act:'plan-client',btn:'Crear dieta'});score+=3;}
+  if(days===null){flags.push({k:'info',t:'Sin registros de peso',act:'track-client',btn:'Seguimiento'});score+=1;}
+  else if(days>=14){flags.push({k:'warn',t:`Sin pesar hace ${days} días`,act:'track-client',btn:'Seguimiento'});score+=2+Math.min(days,60)/60;}
+  const cut=!!c.phase;
+  return {flags,score,plans,days,cut,noplan:!plans,stale:days===null||days>=14};
+}
+let clientFilter='all';
 function renderClients(){
   const q=$('#client-search').value.trim().toLowerCase();
-  const list=state.clients.filter(c=>c.name.toLowerCase().includes(q));
-  $('#clients-table-body').innerHTML=list.map(c=>`<tr><td><div class="table-person"><div class="avatar">${escapeHtml(initials(c.name))}</div><div><strong>${escapeHtml(c.name)}</strong><small>${c.age} años · ${c.sex==='female'?'Mujer':'Hombre'}</small></div></div></td><td><span class="goal-pill">${escapeHtml(goalLabel(c.goal))}</span>${sportOf(c)?`<div class="small-muted">${escapeHtml(sportOf(c).label)}</div>`:''}</td><td>${fmt1(c.weight)} kg</td><td>${fmt(c.height)} cm</td><td>${escapeHtml(ACTIVITY.find(a=>Number(a.value)===Number(c.activity))?.label.split(' · ')[0]||'—')}</td><td><div class="row-actions"><button class="row-action" data-action="edit-client" data-id="${c.id}">Editar</button><button class="row-action" data-action="track-client" data-id="${c.id}">Seguimiento</button><button class="row-action" data-action="plan-client" data-id="${c.id}">Dieta</button>${sportOf(c)?.weightClass?`<button class="row-action" data-action="cut-client" data-id="${c.id}">🥊 Corte</button>`:''}<button class="row-action danger" data-action="delete-client" data-id="${c.id}">Eliminar</button></div></td></tr>`).join('');
+  const filt=clientFilter,sort=$('#client-sort')?.value||'name';
+  let list=state.clients.filter(c=>c.name.toLowerCase().includes(q)).filter(c=>{const st=clientStatus(c);return filt==='all'||(filt==='noplan'&&st.noplan)||(filt==='stale'&&st.stale)||(filt==='cut'&&st.cut);});
+  if(sort==='name')list=[...list].sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  else if(sort==='attention')list=[...list].sort((a,b)=>clientStatus(b).score-clientStatus(a).score);
+  else list=[...list].reverse();
+  document.querySelectorAll('#client-filters .chip-btn').forEach(b=>{const n=b.dataset.filter;const cnt=n==='all'?state.clients.length:state.clients.filter(c=>{const st=clientStatus(c);return n==='noplan'?st.noplan:n==='stale'?st.stale:st.cut;}).length;b.classList.toggle('active',n===filt);b.dataset.count=cnt;b.textContent=({all:'Todos',noplan:'Sin plan',stale:'Sin pesar +14 días',cut:'En corte'})[n]+` (${cnt})`;});
+  $('#clients-table-body').innerHTML=list.map(c=>`<tr><td><div class="table-person"><div class="avatar">${escapeHtml(initials(c.name))}</div><div><strong>${escapeHtml(c.name)}</strong><small>${c.age} años · ${c.sex==='female'?'Mujer':'Hombre'}</small>${(()=>{const st=clientStatus(c);return st.flags.length?`<div class="attn-flags">${st.flags.map(f=>`<span class="attn-flag ${f.k}">${escapeHtml(f.t)}</span>`).join('')}</div>`:`<div class="attn-flags"><span class="attn-flag ok">${st.plans} plan(es) · al día</span></div>`;})()}</div></div></td><td><span class="goal-pill">${escapeHtml(goalLabel(c.goal))}</span>${sportOf(c)?`<div class="small-muted">${escapeHtml(sportOf(c).label)}</div>`:''}</td><td>${fmt1(c.weight)} kg</td><td>${fmt(c.height)} cm</td><td>${escapeHtml(ACTIVITY.find(a=>Number(a.value)===Number(c.activity))?.label.split(' · ')[0]||'—')}</td><td><div class="row-actions"><button class="row-action" data-action="edit-client" data-id="${c.id}">Editar</button><button class="row-action" data-action="track-client" data-id="${c.id}">Seguimiento</button><button class="row-action" data-action="plan-client" data-id="${c.id}">Dieta</button>${sportOf(c)?.weightClass?`<button class="row-action" data-action="cut-client" data-id="${c.id}">🥊 Corte</button>`:''}<button class="row-action danger" data-action="delete-client" data-id="${c.id}">Eliminar</button></div></td></tr>`).join('');
   $('#clients-empty').classList.toggle('hidden',state.clients.length!==0);
   $('.table-wrap', $('#view-clients')).classList.toggle('hidden',state.clients.length===0);
   $('#client-count').textContent=`${list.length} de ${state.clients.length} cliente(s)`;
@@ -1330,9 +1346,13 @@ function suggestDose(cat,client){
   if(!cat||!cat.dose||cat.dose.type==='none')return '';
   const w=Number(client?.weight)||0;const d=cat.dose;const dec=cat.unit==='mg'?0:(d.max*w>=20?0:1);
   const n=v=>new Intl.NumberFormat('es-ES',{maximumFractionDigits:dec}).format(v);
-  if(d.type==='perkg'&&w)return `${n(w*d.min)}${d.max!==d.min?`-${n(w*d.max)}`:''} ${cat.unit} por ${d.per} (${fmt1(d.min)}${d.max!==d.min?`-${fmt1(d.max)}`:''} ${cat.unit}/kg)`;
+  if(d.type==='perkg'&&w)return `${n(w*d.min)}${d.max!==d.min?`-${n(w*d.max)}`:''} ${cat.unit} por ${d.per} (${d.label||`${fmt1(d.min)}${d.max!==d.min?`-${fmt1(d.max)}`:''} ${cat.unit}/kg`})`;
   if(d.type==='fixed')return `${fmt1(d.min)}-${fmt1(d.max)} ${cat.unit} por ${d.per}`;
   return '';
+}
+function suggestExtras(cat,client){
+  const w=Number(client?.weight)||0;if(!cat?.extras||!w)return [];
+  return cat.extras.map(e=>`${e.label}: ${new Intl.NumberFormat('es-ES',{maximumFractionDigits:1}).format(w*e.perkg[0])}${e.perkg[1]!==e.perkg[0]?`-${new Intl.NumberFormat('es-ES',{maximumFractionDigits:1}).format(w*e.perkg[1])}`:''} ${e.unit}/${e.per} (${fmt1(e.perkg[0])}${e.perkg[1]!==e.perkg[0]?`-${fmt1(e.perkg[1])}`:''} ${e.unit}/kg)${e.note?`, ${e.note}`:''}`);
 }
 function suppWarnings(sp,cat,client,diet){
   const out=[];const a=Number(sp.amount);
@@ -1361,7 +1381,7 @@ function supplementsPanelHtml(diet){
         <label class="field"><span>Días</span><select data-role="supp-field" data-field="days" data-i="${i}">${Object.entries(G.DAYS).map(([k,v])=>`<option value="${k}" ${k===sp.days?'selected':''}>${v}</option>`).join('')}</select></label>
         <label class="field supp-notes"><span>Indicaciones para el cliente</span><input data-role="supp-field" data-field="notes" data-i="${i}" value="${escapeHtml(sp.notes||'')}" maxlength="200"></label>
       </div>
-      ${cat&&cat.id!=='custom'?`<div class="supp-info">${sug?`<strong>Referencia para ${fmt1(client.weight)} kg:</strong> ${escapeHtml(sug)}<br>`:''}${escapeHtml(cat.evidence)}${cat.caution?`<br><em>${escapeHtml(cat.caution)}</em>`:''}</div>`:''}
+      ${cat&&cat.id!=='custom'?`<div class="supp-info">${sug?`<strong>Referencia para ${fmt1(client.weight)} kg:</strong> ${escapeHtml(sug)}<br>`:''}${suggestExtras(cat,client).map(x=>`${escapeHtml(x)}<br>`).join('')}${escapeHtml(cat.evidence)}${cat.caution?`<br><em>${escapeHtml(cat.caution)}</em>`:''}</div>`:''}
       ${warns.map(w=>`<div class="diet-alert danger">${escapeHtml(w)}</div>`).join('')}
       <div class="free-foot"><span class="small-muted">${m?`Aporta ${fmt(m.kcal)} kcal · P ${fmt1(m.p)} g · HC ${fmt1(m.c)} g · G ${fmt1(m.f)} g (se suma en «con suplementos» los días que se toma)`:''}</span><button type="button" class="row-action danger" data-action="supp-remove" data-i="${i}">Quitar</button></div></div>`;}).join('')}
     <div class="structure-actions"><select class="supp-add" data-role="supp-add" aria-label="Añadir suplemento"><option value="">＋ Añadir suplemento…</option>${G.SUPPLEMENTS.map(x=>`<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('')}</select></div></details>`;
@@ -1373,7 +1393,7 @@ function addSupplement(diet,catId){
   if(cat.dose.type==='fixed')amount=cat.dose.min;
   if(cat.id==='caffeine'&&amount>cat.single)amount=cat.single;
   const food=cat.food?foodByName(cat.food):null;
-  const days={caffeine:'train','carbs-intra':'train',bicarbonate:'comp',electrolytes:'train'}[cat.id]||'all';
+  const days={caffeine:'train','carbs-intra':'train',bicarbonate:'comp',electrolytes:'train',nitrate:'train',hmb:'train'}[cat.id]||'all';
   diet.supplements.push({id:uid(),catalogId:cat.id,name:cat.id==='custom'?'':cat.name,amount,unit:cat.unit==='g/h'?'g/h':cat.unit,timing:cat.timing,days,notes:'',foodId:food?.id||''});
 }
 /* Buscador de alimentos del editor: una única lista compartida (datalist) en lugar de un desplegable
@@ -2298,7 +2318,7 @@ function bindEvents(){
   });
   $('#quick-add-client').addEventListener('click',()=>openClientModal());$('#add-client-btn').addEventListener('click',()=>openClientModal());$('#planner-new-client').addEventListener('click',()=>openClientModal());
   $('#add-food-btn').addEventListener('click',()=>openFoodModal());$('#backup-btn')?.addEventListener('click',exportBackup);
-  $('#client-search').addEventListener('input',renderClients);const refilterFoods=()=>{foodLimit=50;renderFoods();};$('#food-search').addEventListener('input',refilterFoods);$('#food-category-filter').addEventListener('change',refilterFoods);$('#food-source-filter').addEventListener('change',refilterFoods);$('#foods-more')?.addEventListener('click',()=>{foodLimit+=100;renderFoods();});
+  $('#client-search').addEventListener('input',renderClients);$('#client-sort').addEventListener('change',renderClients);$('#client-filters').addEventListener('click',e=>{const b=e.target.closest('.chip-btn');if(!b)return;clientFilter=b.dataset.filter;renderClients();});const refilterFoods=()=>{foodLimit=50;renderFoods();};$('#food-search').addEventListener('input',refilterFoods);$('#food-category-filter').addEventListener('change',refilterFoods);$('#food-source-filter').addEventListener('change',refilterFoods);$('#foods-more')?.addEventListener('click',()=>{foodLimit+=100;renderFoods();});
   $('#settings-btn').addEventListener('click',()=>openSettingsModal());$('#import-log-btn').addEventListener('click',()=>openImportModal());
   $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';updatePlannerSummary();});
   $('#diet-goal').addEventListener('change',()=>{const client=getClient($('#planner-client').value);if(client){$('#diet-goal').dataset.manual='true';$('#calorie-adjust').value=GOALS[$('#diet-goal').value].adjustment;$('#rest-adjust').value=GOALS[$('#diet-goal').value].adjustment-10;calculateAndRender();}});

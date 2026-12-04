@@ -108,8 +108,9 @@
       evidence:'Útil para llegar a la proteína diaria (1,2-2,0 g/kg [ACSM 2016]). Tomas de 0,4-0,5 g/kg alrededor del entreno [Helms 2014].',
       caution:'Revisa alérgenos (leche, soja). Cuenta en las macros del día.'},
     {id:'creatine', name:'Creatina monohidrato', group:'Rendimiento', unit:'g', dose:{type:'fixed',min:3,max:5,per:'día'},
+      extras:[{label:'Carga opcional (5-7 días)',perkg:[0.3,0.3],unit:'g',per:'día',note:'repartida en 4 tomas'}],
       timing:'Cada día, a cualquier hora (con una comida si sienta mejor)',
-      evidence:'Mantenimiento 3-5 g/día. Carga opcional: 0,3 g/kg/día durante 5-7 días, repartida en 4 tomas [ISSN 2017].',
+      evidence:'Mantenimiento 3-5 g/día (algunos deportistas grandes llegan a 5-10 g/día). Carga opcional: 0,3 g/kg/día (≈5 g cuatro veces al día) durante 5-7 días [ISSN 2017].',
       caution:'Puede subir algo de peso por retención de agua: tenlo en cuenta en deportes con categoría de peso y en la semana del pesaje.'},
     {id:'caffeine', name:'Cafeína', group:'Rendimiento', unit:'mg', dose:{type:'perkg',min:3,max:6,per:'toma'},
       timing:'≈60 min antes del entreno o la competición', single:200, daily:400,
@@ -131,6 +132,18 @@
       timing:'Antes de esfuerzos muy intensos de 30 s a 12 min; probar antes en entrenamiento',
       evidence:'0,3 g/kg parece la dosis óptima para esfuerzos intensos de 30 s-12 min [ISSN 2021].',
       caution:'Frecuentes molestias digestivas. Aporta mucho sodio. No usar sin haberlo probado en entrenamientos.'},
+    {id:'hmb', name:'HMB (β-hidroxi-β-metilbutirato)', group:'Rendimiento', unit:'g', dose:{type:'perkg',min:0.038,max:0.038,per:'día',label:'38 mg/kg'},
+      timing:'Repartido en 2-3 tomas, cerca del entreno los días de entrenamiento',
+      evidence:'38 mg/kg/día (≈3 g/día) junto a entrenamiento de fuerza [ISSN 2013]. Evidencia más clara en personas poco entrenadas, mayores o en fases de mucha carga o déficit; en entrenados es pequeña.',
+      caution:'Posición actualizada en 2025 [ISSN 2025b]: confirma ahí la forma (sal cálcica o ácido libre) y la dosis antes de pautarlo.'},
+    {id:'casein', name:'Caseína antes de dormir', group:'Proteína', unit:'g', dose:{type:'fixed',min:30,max:40,per:'toma'},
+      timing:'30-60 min antes de acostarse, si falta proteína del día',
+      evidence:'30-40 g de caseína antes de dormir aumentan la síntesis proteica nocturna [ISSN 2017b]. Cuenta dentro de la proteína diaria.',
+      caution:'Si ya llega a la proteína del día con la dieta, no aporta extra. Revisa alérgenos (leche).'},
+    {id:'nitrate', name:'Nitrato (remolacha / zumo de remolacha)', group:'Rendimiento', unit:'mmol', dose:{type:'fixed',min:5,max:15,per:'toma'},
+      timing:'Al menos 2,5 h antes del esfuerzo; probar antes en entrenamiento',
+      evidence:'≈5-15 mmol de nitrato (unos 300-900 mg) ≥150 min antes del ejercicio; el zumo de remolacha funciona mejor que las sales; sobre todo en esfuerzos de 2-10 min [Delphi 2022; revisión 2025].',
+      caution:'Efecto menor en personas muy entrenadas (VO2 pico >60 ml/kg/min). Puede teñir la orina de rosa (inofensivo). Enjuagues bucales antisépticos reducen el efecto. Revisa la etiqueta del producto para los mmol reales.'},
     {id:'custom', name:'Otro suplemento', group:'Otros', unit:'', dose:{type:'none'}, timing:'', evidence:'', caution:''}
   ];
   const SUPPLEMENT_NOTE = 'Solo unos pocos suplementos tienen buena evidencia de mejora del rendimiento (entre ellos cafeína, creatina, tampones como el bicarbonato o la beta-alanina, y nitratos), la respuesta varía entre personas y deben probarse antes en entrenamientos. Algunos productos pueden estar contaminados con sustancias prohibidas: en deportistas federados o con controles, usa marcas con certificación de terceros [COI 2018].';
@@ -147,6 +160,11 @@
     GARTHE11:'Garthe et al. (2011). Dos ritmos de pérdida de peso (0,7 % vs 1,4 %/semana) en deportistas de élite. IJSNEM.',
     PEOS21:'Peos et al. (2021). Dieta continua frente a intermitente en personas entrenadas: ensayo ICECAP. Med Sci Sports Exerc.',
     BYRNE18:'Byrne et al. (2018). Restricción intermitente en hombres con obesidad: estudio MATADOR. Int J Obes.',
+    ISSN13:'Wilson et al. (2013). ISSN position stand: β-hydroxy-β-methylbutyrate (HMB). JISSN 10:6.',
+    ISSN25b:'Position stand ISSN sobre HMB (2025). JISSN 22(1):2434734.',
+    ISSN17:'Kreider et al. (2017). ISSN position stand: safety and efficacy of creatine supplementation. JISSN 14:18.',
+    ISSN17b:'Jäger et al. (2017). ISSN position stand: protein and exercise. JISSN 14:20.',
+    DELPHI22:'Consenso Delphi de expertos sobre nitrato dietético y rendimiento (2022). Sports Med.',
     CAMPBELL20:'Campbell et al. (2020). Recargas de hidratos y masa libre de grasa en personas entrenadas. J Funct Morphol Kinesiol.'
   };
 

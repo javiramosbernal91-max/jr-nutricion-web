@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Tipografías sin bloquear: la app se muestra al momento y cambia de letra cuando llegan (si llegan). -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="styles.css?v=1.22.0">
+  <link rel="stylesheet" href="styles.css?v=1.23.0">
 </head>
 <body>
   <noscript>
@@ -49,7 +49,7 @@
 
       <div class="sidebar-bottom">
         <div class="local-status"><span class="status-dot" aria-hidden="true"></span><span>Datos guardados solo en este dispositivo</span></div>
-        <div class="sidebar-version">JR NUTRITION · 1.22.0</div>
+        <div class="sidebar-version">JR NUTRITION · 1.23.0</div>
       </div>
     </aside>
 
@@ -70,7 +70,6 @@
       <!-- ===================== VISTA: PANEL ===================== -->
       <section class="view active" id="view-dashboard" aria-labelledby="page-title">
         <div class="quick-actions">
-          <button type="button" class="qa-btn" data-action="new-client"><span aria-hidden="true">＋</span>Nuevo cliente</button>
           <button type="button" class="qa-btn" data-action="import-review"><span aria-hidden="true">📥</span>Importar revisión</button>
           <button type="button" class="qa-btn" data-go="planner"><span aria-hidden="true">🍽</span>Crear dieta</button>
         </div>
@@ -80,11 +79,12 @@
 
         <div class="section-heading">
           <div>
-            <h2>Clientes recientes</h2>
+            <h2>Requieren atención</h2>
+            <p>Lo que conviene mirar hoy. La lista completa y los filtros están en «Clientes».</p>
           </div>
-          <button type="button" class="text-btn" data-go="clients">Ver todos <span aria-hidden="true">→</span></button>
+          <button type="button" class="text-btn" data-go="clients">Abrir clientes <span aria-hidden="true">→</span></button>
         </div>
-        <div id="recent-clients" class="client-grid"></div>
+        <div id="recent-clients" class="attn-list"></div>
 
         <p class="small-muted dash-foot" role="note">ⓘ Herramienta de apoyo profesional: los cálculos son estimaciones, no mediciones. Revisa cantidades, equivalencias y necesidades individuales antes de entregar cualquier plan.</p>
       </section>
@@ -99,6 +99,13 @@
           <button type="button" class="btn btn-primary" id="add-client-btn"><span aria-hidden="true">＋</span> Añadir cliente</button>
         </div>
 
+        <div class="filter-chips" id="client-filters" role="group" aria-label="Filtrar clientes">
+          <button type="button" class="chip-btn active" data-filter="all">Todos</button>
+          <button type="button" class="chip-btn" data-filter="noplan">Sin plan</button>
+          <button type="button" class="chip-btn" data-filter="stale">Sin pesar +14 días</button>
+          <button type="button" class="chip-btn" data-filter="cut">En corte</button>
+          <select id="client-sort" class="filter-select" aria-label="Ordenar clientes"><option value="name">Orden: nombre</option><option value="attention">Orden: más urgentes</option><option value="recent">Orden: añadidos recientemente</option></select>
+        </div>
         <div class="toolbar">
           <div class="search-wrap">
             <span aria-hidden="true">⌕</span>
@@ -374,15 +381,15 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="base-jr.js?v=1.22.0"></script>
-  <script src="foods-bedca.js?v=1.22.0"></script>
-  <script src="logo.js?v=1.22.0"></script>
-  <script src="progreso.js?v=1.22.0"></script>
-  <script src="fotos.js?v=1.22.0"></script>
-  <script src="guias.js?v=1.22.0"></script>
-  <script src="recetas.js?v=1.22.0"></script>
-  <script src="codec.js?v=1.22.0"></script>
-  <script src="app.js?v=1.22.0"></script>
-  <script src="cloud.js?v=1.22.0"></script>
+  <script src="base-jr.js?v=1.23.0"></script>
+  <script src="foods-bedca.js?v=1.23.0"></script>
+  <script src="logo.js?v=1.23.0"></script>
+  <script src="progreso.js?v=1.23.0"></script>
+  <script src="fotos.js?v=1.23.0"></script>
+  <script src="guias.js?v=1.23.0"></script>
+  <script src="recetas.js?v=1.23.0"></script>
+  <script src="codec.js?v=1.23.0"></script>
+  <script src="app.js?v=1.23.0"></script>
+  <script src="cloud.js?v=1.23.0"></script>
 </body>
 </html>
