@@ -194,3 +194,10 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 .pc-table-wrap{max-height:220px;overflow:auto;margin-top:6px}.pc-table table{width:100%;border-collapse:collapse}.pc-table th,.pc-table td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}.pc-table th{color:var(--muted);font-weight:700}
 .pc-grid-cards{margin-top:10px}.pc-dash{padding:14px;margin-bottom:22px}
 @media print{.plan-charts,.charts-box,#clients-chart{display:none!important}}
+
+/* 1.22.0 · Lo que no me gusta */
+.like-groups{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.like-chip{border:1px solid var(--line);background:var(--bg);color:#fff;border-radius:20px;padding:9px 14px;font-size:14px;cursor:pointer}
+.like-chip.on{border-color:#ff2fd1;background:rgba(255,47,209,.18)}.like-add{display:flex;gap:8px;margin:8px 0}.like-add input{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:#fff;font-size:16px}
+.like-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.like-term{display:inline-flex;align-items:center;gap:4px;border:1px solid #ff2fd1;border-radius:20px;padding:5px 6px 5px 12px;background:rgba(255,47,209,.12);font-size:14px}
+.like-x{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:50%;width:24px;height:24px;line-height:22px;padding:0;font-size:15px}
+@media print{#likes{display:none!important}}

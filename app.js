@@ -159,7 +159,25 @@ function loadState(){
 }
 /* Completa datos de versiones anteriores: ajustes por defecto y alimentos BEDCA que falten.
    Si el profesional editó un alimento BEDCA, se conserva su versión. */
+/* 1.22.0 · Defensa ante datos dañados o muy antiguos (copias a medias, ediciones a mano, importaciones raras):
+   descarta lo que no es un registro válido y rellena lo mínimo para que ninguna pantalla se rompa. No inventa valores clínicos. */
+function sanitizeRecords(s){
+  const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  const clean=l=>{s[l]=(Array.isArray(s[l])?s[l]:[]).filter(x=>isObj(x)&&x.id!==undefined&&x.id!==null&&x.id!=='');s[l].forEach(x=>{x.id=String(x.id);});};
+  ['clients','diets','foods','templates'].forEach(clean);
+  s.clients.forEach(c=>{if(typeof c.name!=='string'||!c.name.trim())c.name='Sin nombre';
+    ['weightHistory','offplan','excludedFoods','allergens','dislikes'].forEach(k=>{if(c[k]!==undefined&&!Array.isArray(c[k]))c[k]=[];});
+    if(Array.isArray(c.weightHistory))c.weightHistory=c.weightHistory.filter(isObj);if(Array.isArray(c.offplan))c.offplan=c.offplan.filter(isObj);
+    ['goal','sex','sport','notes','training','preferences','restrictions'].forEach(k=>{if(c[k]!==undefined&&typeof c[k]!=='string')c[k]='';});});
+  s.foods.forEach(f=>{if(typeof f.name!=='string'||!f.name.trim())f.name='Alimento sin nombre';['kcal','p','c','f'].forEach(k=>{f[k]=Number.isFinite(Number(f[k]))?Number(f[k]):0;});if(!Array.isArray(f.tags))f.tags=[];});
+  s.diets.forEach(d=>{if(typeof d.name!=='string')d.name='Plan';
+    if(d.days!==undefined&&!Array.isArray(d.days))delete d.days;
+    if(Array.isArray(d.days)){d.days=d.days.filter(isObj);d.days.forEach(day=>{day.meals=(Array.isArray(day.meals)?day.meals:[]).filter(isObj);day.meals.forEach(m=>{m.options=(Array.isArray(m.options)?m.options:[]).filter(isObj);m.options.forEach(o=>{o.ingredients=(Array.isArray(o.ingredients)?o.ingredients:[]).filter(isObj);});});});}
+    else if(d.meals!==undefined&&!Array.isArray(d.meals))d.meals=[];
+    else if(Array.isArray(d.meals)){d.meals=d.meals.filter(isObj);d.meals.forEach(m=>{m.options=(Array.isArray(m.options)?m.options:[]).filter(isObj);m.options.forEach(o=>{o.ingredients=(Array.isArray(o.ingredients)?o.ingredients:[]).filter(isObj);});});}});
+}
 function normalizeState(s){
+  sanitizeRecords(s);
   s.settings={...DEFAULT_SETTINGS,...(s.settings&&typeof s.settings==='object'?s.settings:{})};
   if(!Array.isArray(s.settings.measures))s.settings.measures=[...DEFAULT_SETTINGS.measures];
   if(!Array.isArray(s.settings.mealStructure)||!s.settings.mealStructure.length)s.settings.mealStructure=presetStructure('5');
@@ -1858,6 +1876,13 @@ async function parseClientLog(text){
   if(!match)throw new Error('No encuentro ningún código de registro. Pega el mensaje completo que te ha enviado el cliente (contiene «JRREG.»).');
   return parseLogCode(match[1]);
 }
+function sanitizeDislikes(g){
+  if(!Array.isArray(g))return [];const out=[];
+  g.slice(0,40).forEach(t=>{t=String(t||'').trim().replace(/\s+/g,' ');if(t.length<2||t.length>40)return;
+    if(t[0]==='@'){if(DISLIKE_GROUPS[t]&&!out.includes(t))out.push(t);return;}
+    if(!/^[\p{L}\p{N} '’\-]+$/u.test(t)||out.some(u=>u[0]!=='@'&&sameTerm(u,t)))return;out.push(t);});
+  return out;
+}
 async function parseLogCode(code){
   let data;try{data=await JRCodec.decode(code);}catch(err){throw new Error('El código está incompleto o dañado. Pide al cliente que lo reenvíe.');}
   if(!data||data.v!==1||data.t!=='log'||!data.c||typeof data.c.id!=='string'||!Array.isArray(data.e)||data.e.length>2000)throw new Error('El código no tiene el formato esperado.');
@@ -1868,7 +1893,10 @@ async function parseLogCode(code){
   const known=new Set((client.weightHistory||[]).map(h=>h.id));
   const offplan=(Array.isArray(data.x)?data.x:[]).slice(0,500).map(sanitizeOffplan).filter(Boolean);
   const knownX=new Set((client.offplan||[]).map(x=>x.id));
-  return {client,entries,discarded:data.e.length-entries.length,fresh:entries.filter(e=>!known.has(e.id)),offplan,freshX:offplan.filter(x=>!knownX.has(x.id)),senderName:String(data.c.n||'').slice(0,60)};
+  // «No me gusta» enviado por el cliente (g): solo se propone; se añade a la ficha cuando el entrenador pulsa «Importar».
+  const have=clientDislikes(client);
+  const newDislikes=sanitizeDislikes(data.g).filter(t=>!have.some(u=>u===t||(t[0]!=='@'&&u[0]!=='@'&&sameTerm(u,t))));
+  return {client,entries,discarded:data.e.length-entries.length,fresh:entries.filter(e=>!known.has(e.id)),offplan,freshX:offplan.filter(x=>!knownX.has(x.id)),newDislikes,senderName:String(data.c.n||'').slice(0,60)};
 }
 /* Lee TODOS los códigos de un texto (se pueden pegar los mensajes de varios clientes a la vez) y los agrupa por cliente. */
 async function parseClientLogs(text){
@@ -1879,7 +1907,7 @@ async function parseClientLogs(text){
   for(const code of codes){
     try{const r=await parseLogCode(code);const cur=byClient.get(r.client.id);
       if(!cur)byClient.set(r.client.id,r);
-      else{const ids=new Set(cur.fresh.map(e=>e.id));r.fresh.forEach(e=>{if(!ids.has(e.id))cur.fresh.push(e);});const xs=new Set(cur.freshX.map(x=>x.id));r.freshX.forEach(x=>{if(!xs.has(x.id))cur.freshX.push(x);});cur.entries.push(...r.entries);cur.discarded+=r.discarded;}
+      else{const ids=new Set(cur.fresh.map(e=>e.id));r.fresh.forEach(e=>{if(!ids.has(e.id))cur.fresh.push(e);});const xs=new Set(cur.freshX.map(x=>x.id));r.freshX.forEach(x=>{if(!xs.has(x.id))cur.freshX.push(x);});cur.entries.push(...r.entries);cur.discarded+=r.discarded;r.newDislikes.forEach(t=>{if(!cur.newDislikes.includes(t))cur.newDislikes.push(t);});}
     }catch(err){errors.push(err.message||'No se pudo leer un código.');}
   }
   return {results:[...byClient.values()],errors};
@@ -1898,14 +1926,14 @@ function openImportModal(prefill=''){
     if(!text.trim()){box.innerHTML='';return;}
     let out;try{out=await parseClientLogs(text);}catch(err){if(my===seq)box.innerHTML=`<div class="diet-alert danger">${escapeHtml(err.message)}</div>`;return;}
     if(my!==seq)return;
-    pending=out.results.filter(r=>r.fresh.length||r.freshX.length);
+    pending=out.results.filter(r=>r.fresh.length||r.freshX.length||r.newDislikes.length);
     const sign=signed1;
     box.innerHTML=`${out.results.map(r=>{const prev=sortedHistory(r.client).filter(h=>typeof h.weight==='number').at(-1);
       const newW=[...r.fresh].filter(e=>typeof e.weight==='number').sort((a,b)=>`${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).at(-1);
       const q=[...r.fresh].reverse().find(e=>e.checkin)?.checkin;
-      return `<div class="import-card ${r.fresh.length||r.freshX.length?'':'muted-card'}"><strong>${escapeHtml(r.client.name)}</strong>
+      return `<div class="import-card ${r.fresh.length||r.freshX.length||r.newDislikes.length?'':'muted-card'}"><strong>${escapeHtml(r.client.name)}</strong>
         <span>${r.fresh.length?`${r.fresh.length} registro(s) nuevo(s)`:'Nada nuevo (ya importado)'}${r.freshX.length?` · ${r.freshX.length} comida(s) fuera del plan`:''}${r.discarded?` · ${r.discarded} descartado(s) por datos fuera de rango`:''}</span>
-        ${newW?`<span>⚖️ ${fmt1(newW.weight)} kg${prev?` (${sign(newW.weight-prev.weight)} kg)`:''} · ${formatDate(newW.date)}</span>`:''}${q?`<span>📝 ${escapeHtml(checkinText(q))}</span>`:''}</div>`;}).join('')}
+        ${newW?`<span>⚖️ ${fmt1(newW.weight)} kg${prev?` (${sign(newW.weight-prev.weight)} kg)`:''} · ${formatDate(newW.date)}</span>`:''}${q?`<span>📝 ${escapeHtml(checkinText(q))}</span>`:''}${r.newDislikes.length?`<span class="import-dislikes">🙅 Pide no tener: <strong>${r.newDislikes.map(t=>`${escapeHtml(dislikeLabel(t))} <small>(${dislikeCount(t)} alimentos)</small>`).join(', ')}</strong><br><small>Se añadirá a su ficha «No le gusta» al importar. Su plan actual no cambia: genera uno nuevo para que se apliquen.</small></span>`:''}</div>`;}).join('')}
       ${out.errors.map(e=>`<div class="diet-alert danger">${escapeHtml(e)}</div>`).join('')}`;
     if(pending.length){const btn=$('#import-confirm');btn.textContent=pending.length>1?`Importar ${pending.length} clientes`:`Importar ${pending[0].client.name}`;btn.classList.remove('hidden');}
   };
@@ -1913,7 +1941,8 @@ function openImportModal(prefill=''){
   $('#import-paste')?.addEventListener('click',async()=>{try{const txt=await navigator.clipboard.readText();if(!txt.trim()){toast('El portapapeles está vacío: copia antes el mensaje del cliente.');return;}$('#import-text').value=txt;check();}catch(err){toast('El navegador no deja leer el portapapeles: mantén pulsado el recuadro y elige «Pegar».');$('#import-text').focus();}});
   $('#import-confirm').addEventListener('click',()=>{
     if(!pending.length)return;let n=0,nx=0;
-    pending.forEach(({client,fresh,freshX})=>{if(!Array.isArray(client.weightHistory))client.weightHistory=[];
+    pending.forEach(({client,fresh,freshX,newDislikes})=>{if(!Array.isArray(client.weightHistory))client.weightHistory=[];
+      if(newDislikes.length)client.dislikes=[...clientDislikes(client),...newDislikes];
       client.weightHistory.push(...fresh);if(freshX.length)client.offplan=[...(client.offplan||[]),...freshX];syncClientWeight(client);client.updatedAt=new Date().toISOString();n+=fresh.length;nx+=freshX.length;});
     saveState();renderClients();renderDashboard();updatePlannerSummary();
     toast(`${n} registro(s)${nx?` y ${nx} comida(s) fuera del plan`:''} importados.`);

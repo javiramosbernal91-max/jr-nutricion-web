@@ -151,6 +151,11 @@ Abre esta carpeta como proyecto en Claude Code. El archivo `CLAUDE.md` contiene 
 
 ## Historial de cambios
 
+### 1.22.0 · El cliente indica lo que no le gusta, y la app resiste datos dañados
+- **🙅 Lo que no me gusta (página del cliente):** el cliente marca grupos (pescado, marisco, lácteos…) o escribe alimentos y se guardan solo en su móvil. Viajan en el mismo mensaje de registro («Medirme» → enviar), incluso sin mediciones. Los textos se validan (2-40 caracteres, solo letras y números).
+- **Importar:** al importar el mensaje, el entrenador **ve lo que pide** (con cuántos alimentos de la base coincide cada cosa) y no se toca la ficha hasta pulsar «Importar». Entonces se añade a «No le gusta» de su ficha y el generador lo usa como referencia en los planes nuevos; el plan actual no cambia solo. Reimportar el mismo mensaje no duplica. Si el cliente quita algo de su lista, solo llegan las altas: lo que ya no quiere excluir se quita en la ficha.
+- **Más robusto ante datos dañados o muy antiguos:** al cargar, copiar o combinar datos se descarta lo que no es un registro válido y se rellena lo mínimo (nombre, listas) para que ninguna pantalla se rompa. Antes, una ficha sin nombre en una copia dañada bloqueaba la app. Probado con JSON roto, copias a medias, importaciones malformadas, nombres con HTML y enlaces de cliente incompletos.
+
 ### 1.21.0 · «No le gusta» en la ficha del cliente
 - Nuevo bloque **🙅 No le gusta** en la ficha: grupos de un toque (pescado, marisco, huevo, lácteos, frutos secos, legumbres, carne roja, cerdo, setas, picante) y alimentos escritos a mano («brócoli», «atún»…), con el número de alimentos de la base que coinciden.
 - El generador evita todos los alimentos y recetas que lo llevan en el nombre o en sus ingredientes, también las variantes de BEDCA y los que se añadan después. Una palabra coincide con una palabra entera del nombre (singular/plural, sin tildes): «pan» no quita la avena. Si se añade uno a mano, el editor lo señala («no le gusta: Pescado»). El aviso antes de generar y el resumen del planificador lo muestran.

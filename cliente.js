@@ -19,7 +19,7 @@
     get(key, fallback){ try { const v=JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch(e){ return fallback; } },
     set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } }
   };
-  let plan = null, logKey = null, entries = [], offKey = null, offplan = [], toastTimer, activeDay = 0;
+  let plan = null, logKey = null, entries = [], offKey = null, offplan = [], likesKey = null, likes = {g:[], sent:true}, toastTimer, activeDay = 0;
   const CATS = new Set(['p','c','f','v','o','r']);
   const CAT_NAMES = {p:'Proteínas', c:'Hidratos', f:'Grasas', v:'Frutas y verduras', o:'Otros', r:'Recetas'};
   const DAYS = {MO:'lunes',TU:'martes',WE:'miércoles',TH:'jueves',FR:'viernes',SA:'sábado',SU:'domingo'};
@@ -107,6 +107,9 @@
     entries = (store.get(logKey, []) || []).filter(e=>e && /^\d{4}-\d{2}-\d{2}$/.test(e.d));
     offKey = `jr-cliente-fuera-${plan.c.id}`;
     offplan = (store.get(offKey, []) || []).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.d));
+    likesKey = `jr-cliente-gustos-${plan.c.id}`;
+    const lk = store.get(likesKey, null);
+    likes = {g:Array.isArray(lk?.g)?lk.g.filter(t=>typeof t==='string'&&t.trim()).slice(0,40):[], sent:lk?lk.sent!==false:true};
     return true;
   }
 
@@ -245,15 +248,16 @@
   async function buildMessage(){
     const payload = {v:1, t:'log', c:{id:plan.c.id, tok:plan.c.tok, n:plan.c.n}, e:entries.map(e=>({i:e.i, d:e.d, t:e.t||'', w:e.w, m:e.m, u:e.u??null, fe:e.fe??null, q:e.q||null, n:e.n})),
       x:offplan.map(x=>({i:x.i, d:x.d, m:x.m, f:x.f, k:x.k, e:x.e, a:x.a}))};
+    if(likes.g.length) payload.g = likes.g;
     const code = JRCodec.LOG_PREFIX + await JRCodec.encode(payload);
-    const head = `Registro de ${plan.c.n || 'tu cliente'} (${entries.length} medición/es${offplan.length?`, ${offplan.length} comida/s fuera del plan`:''}) para ${plan.coach.n}.`;
+    const head = `Registro de ${plan.c.n || 'tu cliente'} (${entries.length} medición/es${offplan.length?`, ${offplan.length} comida/s fuera del plan`:''}${likes.g.length?`, ${likes.g.length} alimento/s que no me gustan`:''}) para ${plan.coach.n}.`;
     // Con la dirección de la app del entrenador, el mensaje lleva un enlace que la abre con el registro listo para importar.
     return plan.cfg.au ? `${head}\n👉 Entrenador, toca para importarlo: ${plan.cfg.au}#${code}` : `${head} Pega este mensaje en «Importar registro»:\n${code}`;
   }
   async function updateSend(){
-    const has = entries.length>0 || offplan.length>0;
+    const has = entries.length>0 || offplan.length>0 || likes.g.length>0;
     ['#send-whatsapp','#send-share','#send-copy'].forEach(s=>{ $(s).classList.toggle('disabled-link',!has); $(s).setAttribute('aria-disabled',String(!has)); });
-    const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length;
+    const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length + (likes.g.length && !likes.sent ? 1 : 0);
     $('#send-status').textContent = !has ? 'Guarda al menos un registro para poder enviarlo.' : (pending ? `Tienes ${pending} registro(s) sin enviar. Se enviarán todos los guardados; tu entrenador no recibirá duplicados.` : 'Todos tus registros están enviados. Puedes reenviarlos si te lo pide tu entrenador.');
     if(!has){ $('#send-whatsapp').href='#'; return; }
     const msg = await buildMessage();
@@ -261,7 +265,7 @@
     $('#send-text').value = msg;
     $('#send-share').classList.toggle('hidden', typeof navigator.share!=='function');
   }
-  function markSent(){ entries.forEach(e=>{ e.sent=true; }); offplan.forEach(x=>{ x.sent=true; }); save(); store.set(offKey, offplan); refreshLog(); }
+  function markSent(){ entries.forEach(e=>{ e.sent=true; }); offplan.forEach(x=>{ x.sent=true; }); likes.sent=true; save(); store.set(offKey, offplan); store.set(likesKey, likes); refreshLog(); }
 
   function bind(){
     document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{
@@ -290,10 +294,10 @@
       // Lleva directamente al botón de enviar, resaltado.
       const sc=$('#send-whatsapp').closest('.card'); if(sc){ sc.classList.add('send-highlight'); sc.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>sc.classList.remove('send-highlight'),6000); }
     });
-    $('#send-whatsapp').addEventListener('click', ev=>{ if(!entries.length && !offplan.length){ ev.preventDefault(); return; } setTimeout(markSent, 300); });
-    $('#send-share').addEventListener('click', async ()=>{ if(!entries.length && !offplan.length) return; try { await navigator.share({text:await buildMessage()}); markSent(); } catch(e){ /* cancelado */ } });
+    $('#send-whatsapp').addEventListener('click', ev=>{ if(!entries.length && !offplan.length && !likes.g.length){ ev.preventDefault(); return; } setTimeout(markSent, 300); });
+    $('#send-share').addEventListener('click', async ()=>{ if(!entries.length && !offplan.length && !likes.g.length) return; try { await navigator.share({text:await buildMessage()}); markSent(); } catch(e){ /* cancelado */ } });
     $('#send-copy').addEventListener('click', async ()=>{
-      if(!entries.length && !offplan.length) return; const text = await buildMessage(); const area=$('#send-text');
+      if(!entries.length && !offplan.length && !likes.g.length) return; const text = await buildMessage(); const area=$('#send-text');
       try { await navigator.clipboard.writeText(text); toast('Mensaje copiado. Pégalo en el chat con tu entrenador.'); markSent(); }
       catch(e){ area.classList.remove('hidden'); area.focus(); area.select(); toast('Copia el texto seleccionado y envíaselo a tu entrenador.'); }
     });
@@ -365,7 +369,7 @@
   /* ================= ME HE SALIDO DEL PLAN ================= */
   const round5 = g => Math.max(0, Math.round(g/5)*5);
   function openOffplan(){
-    const box=$('#offplan'); box.textContent=''; box.classList.remove('hidden'); $('#shop').classList.add('hidden');
+    const box=$('#offplan'); box.textContent=''; box.classList.remove('hidden'); $('#shop').classList.add('hidden'); $('#likes').classList.add('hidden');
     box.append(el('h3',{textContent:'🍔 Me he salido del plan'}), el('p',{className:'fine',textContent:'Apunta lo que has comido y te propongo cómo seguir el resto del día. Un desliz no estropea tu progreso: cuenta lo que haces la mayoría de los días.'}));
     enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
     let di=activeDay; const daySel=el('select',{'aria-label':'Tipo de día'}); plan.days.forEach((d,i)=>daySel.append(el('option',{value:String(i),textContent:d.l||'Hoy',selected:i===di})));
@@ -430,7 +434,7 @@
 
   /* ================= LISTA DE LA COMPRA ================= */
   function openShop(){
-    const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden');
+    const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden'); $('#likes').classList.add('hidden');
     box.append(el('h3',{textContent:'🛒 Lista de la compra'}));
     enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
     const two=plan.days.length>1; const COOKED=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
@@ -464,7 +468,31 @@
     draw();
   }
 
+  /* ================= LO QUE NO ME GUSTA ================= */
+  const LIKE_GROUPS = {'@pescado':'Pescado','@marisco':'Marisco','@huevo':'Huevo','@lacteos':'Lácteos','@frutossecos':'Frutos secos','@legumbres':'Legumbres','@carneroja':'Carne roja','@cerdo':'Cerdo','@setas':'Setas','@picante':'Picante'};
+  const normLike = t => String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9ñ ]+/g,' ').replace(/\s+/g,' ').trim();
+  const sameLike = (a,b) => { const x=normLike(a).split(' '), y=normLike(b).split(' '); return x.length===y.length && x.every((w,i)=>w===y[i]||w+'s'===y[i]||w+'es'===y[i]||y[i]+'s'===w||y[i]+'es'===w); };
+  function openLikes(){
+    const box=$('#likes'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden'); $('#shop').classList.add('hidden');
+    box.append(el('h3',{textContent:'🙅 Lo que no me gusta'}));
+    box.append(el('p',{className:'fine',textContent:'Marca lo que no quieres comer. Se lo enviarás a tu entrenador junto con tu registro (desde «Medirme») y él preparará tu próximo plan sin esos alimentos. El plan que ves ahora no cambia solo.'}));
+    const persist=()=>{ likes.sent=false; if(!store.set(likesKey, likes)) toast('No se ha podido guardar en este navegador.'); updateSend(); };
+    const chips=el('div',{className:'like-groups'}); const list=el('div',{className:'like-list'});
+    const drawList=()=>{ list.textContent=''; likes.g.filter(t=>t[0]!=='@').forEach(t=>{ const x=el('button',{type:'button',className:'like-x',textContent:'×'}); x.setAttribute('aria-label',`Quitar ${t}`);
+        x.addEventListener('click',()=>{ likes.g=likes.g.filter(u=>u!==t); persist(); drawList(); }); list.append(el('span',{className:'like-term'},[document.createTextNode(t+' '),x])); }); };
+    Object.entries(LIKE_GROUPS).forEach(([k,l])=>{ const b=el('button',{type:'button',className:'like-chip'+(likes.g.includes(k)?' on':''),textContent:l}); b.setAttribute('aria-pressed',String(likes.g.includes(k)));
+      b.addEventListener('click',()=>{ likes.g = likes.g.includes(k) ? likes.g.filter(u=>u!==k) : [...likes.g,k]; b.classList.toggle('on',likes.g.includes(k)); b.setAttribute('aria-pressed',String(likes.g.includes(k))); persist(); }); chips.append(b); });
+    const inp=el('input',{type:'text',maxLength:40,placeholder:'Otro alimento: brócoli, atún, champiñón…'}); inp.setAttribute('aria-label','Otro alimento que no me gusta'); inp.autocomplete='off';
+    const add=()=>{ const t=inp.value.trim().replace(/\s+/g,' ').slice(0,40); if(!t) return; if(t.length<2){ toast('Escribe al menos 2 letras.'); return; } if(!/^[\p{L}\p{N} '’\-]+$/u.test(t)){ toast('Escribe solo letras y números.'); return; }
+      if(likes.g.some(u=>u[0]!=='@'&&sameLike(u,t))){ inp.value=''; toast('Ya lo tienes en la lista.'); return; } if(likes.g.length>=40){ toast('Ya tienes muchos: coméntaselo a tu entrenador.'); return; }
+      likes.g=[...likes.g,t]; inp.value=''; persist(); drawList(); inp.focus(); };
+    const addBtn=el('button',{type:'button',className:'btn',textContent:'Añadir'}); addBtn.addEventListener('click',add); inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } });
+    box.append(chips, el('div',{className:'like-add'},[inp,addBtn]), list, el('p',{className:'fine',textContent:'Si quitas algo de la lista, díselo a tu entrenador: solo le llegan los alimentos que añades.'}));
+    drawList();
+  }
+
   function bindExtras(){
+    $('#likes-btn').addEventListener('click',openLikes);
     $('#offplan-btn').addEventListener('click',openOffplan);
     $('#shop-btn').addEventListener('click',openShop);
   }
