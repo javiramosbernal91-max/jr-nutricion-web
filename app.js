@@ -1985,13 +1985,22 @@ function openImportModal(prefill=''){
   const html=`<p class="small-muted">Pega el mensaje que te ha enviado el cliente. Puedes pegar <strong>los de varios clientes a la vez</strong>: se revisan solos. Si el mensaje trae un enlace, basta con tocarlo en WhatsApp.</p>
     ${canRead?'<div class="share-actions"><button type="button" class="btn btn-primary" id="import-paste">📋 Pegar del portapapeles</button></div>':''}
     <label class="field"><span>Mensaje(s) del cliente</span><textarea id="import-text" rows="4" placeholder="Pega aquí el mensaje (contiene un código que empieza por JRREG.)">${escapeHtml(prefill)}</textarea></label>
+    <div class="share-actions"><button type="button" class="btn btn-secondary" id="import-check">🔍 Revisar mensaje</button></div>
     <div id="import-preview" class="import-preview" aria-live="polite"></div>
     <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button type="button" class="btn btn-primary hidden" id="import-confirm">Importar</button></div>`;
   openModal('Importar revisiones',html,{wide:true});
   let pending=[];let seq=0;
-  const check=async()=>{
+  // 1.27.1: en iPhone/iPad el teclado tapaba el resultado y un error al preparar la vista previa la dejaba vacía («no pasa nada»).
+  // Ahora siempre hay respuesta visible: «Leyendo…», el resultado o el error, y se cierra el teclado para verlo.
+  const showResult=()=>{const ta=$('#import-text');if(ta&&document.activeElement===ta)ta.blur();const btn=$('#import-confirm');const target=btn&&!btn.classList.contains('hidden')?btn:$('#import-preview');if(target&&(target===btn||target.innerHTML))setTimeout(()=>target.scrollIntoView({behavior:'smooth',block:'end'}),300);};
+  const check=async(reveal=false)=>{
     const my=++seq;pending=[];$('#import-confirm').classList.add('hidden');const box=$('#import-preview');const text=$('#import-text').value;
-    if(!text.trim()){box.innerHTML='';return;}
+    if(!text.trim()){box.innerHTML=reveal?'<div class="diet-alert danger">El recuadro está vacío: pega antes el mensaje del cliente.</div>':'';if(reveal)showResult();return;}
+    box.innerHTML='<p class="small-muted">Leyendo el mensaje…</p>';
+    try{await renderCheck(my,text,box);}catch(err){console.error(err);if(my===seq)box.innerHTML=`<div class="diet-alert danger">No he podido leer el mensaje (${escapeHtml(err.message||'error desconocido')}). Pide al cliente que lo reenvíe o comprueba que lo has pegado entero.</div>`;}
+    if(my===seq&&(reveal||pending.length))showResult();
+  };
+  const renderCheck=async(my,text,box)=>{
     let out;try{out=await parseClientLogs(text);}catch(err){if(my===seq)box.innerHTML=`<div class="diet-alert danger">${escapeHtml(err.message)}</div>`;return;}
     if(my!==seq)return;
     pending=out.results.filter(r=>r.fresh.length||r.freshX.length||r.newDislikes.length);
@@ -2005,8 +2014,11 @@ function openImportModal(prefill=''){
       ${out.errors.map(e=>`<div class="diet-alert danger">${escapeHtml(e)}</div>`).join('')}`;
     if(pending.length){const btn=$('#import-confirm');btn.textContent=pending.length>1?`Importar ${pending.length} clientes`:`Importar ${pending[0].client.name}`;btn.classList.remove('hidden');}
   };
-  let t=null;$('#import-text').addEventListener('input',()=>{clearTimeout(t);t=setTimeout(check,250);});
-  $('#import-paste')?.addEventListener('click',async()=>{try{const txt=await navigator.clipboard.readText();if(!txt.trim()){toast('El portapapeles está vacío: copia antes el mensaje del cliente.');return;}$('#import-text').value=txt;check();}catch(err){toast('El navegador no deja leer el portapapeles: mantén pulsado el recuadro y elige «Pegar».');$('#import-text').focus();}});
+  let t=null;const later=(ms=250)=>{clearTimeout(t);t=setTimeout(()=>check(),ms);};
+  $('#import-text').addEventListener('input',()=>later());$('#import-text').addEventListener('change',()=>later(0));
+  $('#import-text').addEventListener('paste',()=>{clearTimeout(t);t=setTimeout(()=>check(true),50);});
+  $('#import-check').addEventListener('click',()=>{clearTimeout(t);check(true);});
+  $('#import-paste')?.addEventListener('click',async()=>{try{const txt=await navigator.clipboard.readText();if(!txt.trim()){toast('El portapapeles está vacío: copia antes el mensaje del cliente.');return;}$('#import-text').value=txt;check(true);}catch(err){toast('El navegador no deja leer el portapapeles: mantén pulsado el recuadro y elige «Pegar».');$('#import-text').focus();}});
   $('#import-confirm').addEventListener('click',()=>{
     if(!pending.length)return;let n=0,nx=0;
     pending.forEach(({client,fresh,freshX,newDislikes})=>{if(!Array.isArray(client.weightHistory))client.weightHistory=[];
@@ -2016,7 +2028,7 @@ function openImportModal(prefill=''){
     toast(`${n} registro(s)${nx?` y ${nx} comida(s) fuera del plan`:''} importados.`);
     openReviewSummary(pending.map(r=>r.client.id));
   });
-  if(prefill)check();
+  if(prefill)check(true);
 }
 /* Resumen justo después de importar: lo que ha cambiado y qué hacer con cada cliente. */
 function openReviewSummary(ids){
