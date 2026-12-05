@@ -3,7 +3,7 @@
    Estrategia «red primero»: con conexión siempre carga la versión más reciente y la guarda;
    sin conexión (gimnasio sin cobertura) usa la última copia guardada. No guarda datos de clientes:
    esos están en el almacenamiento del navegador, no en la caché. Cambia CACHE en cada versión. */
-const CACHE = 'jr-nutricion-1.27.1';
+const CACHE = 'jr-nutricion-1.27.2';
 const FILES = ['./', './index.html', './styles.css', './app.js', './base-jr.js', './foods-bedca.js', './fotos.js', './recetas.js', './guias.js', './codec.js', './progreso.js', './logo.js', './cloud.js',
   './cliente.html', './cliente.css', './cliente.js', './manifest.webmanifest', './iconos/icono-192.png', './iconos/icono-512.png', './iconos/icono-adaptable-512.png', './iconos/apple-touch-icon.png'];
 

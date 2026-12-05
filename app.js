@@ -1966,6 +1966,14 @@ async function parseLogCode(code){
   const newDislikes=sanitizeDislikes(data.g).filter(t=>!have.some(u=>u===t||(t[0]!=='@'&&u[0]!=='@'&&sameTerm(u,t))));
   return {client,entries,discarded:data.e.length-entries.length,fresh:entries.filter(e=>!known.has(e.id)),offplan,freshX:offplan.filter(x=>!knownX.has(x.id)),newDislikes,senderName:String(data.c.n||'').slice(0,60)};
 }
+/* 1.27.2: cuando todo el mensaje ya estaba importado, decir qué registros son y dónde verlos (antes solo «Nada nuevo»). */
+function alreadyText(r){
+  const ds=[...new Set(r.entries.map(e=>e.date))].sort();
+  const lastW=[...r.entries].filter(e=>typeof e.weight==='number').sort((a,b)=>`${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).at(-1);
+  if(!ds.length)return 'Nada nuevo: este mensaje ya estaba importado.';
+  const list=ds.length>4?`${ds.slice(0,2).map(formatDate).join(', ')} … ${formatDate(ds.at(-1))}`:ds.map(formatDate).join(', ');
+  return `✓ Ya estaba importado: ${ds.length===1?'el registro del':`los registros del`} ${list}${lastW?` (último peso ${fmt1(lastW.weight)} kg)`:''} ya ${ds.length===1?'está':'están'} en su ficha.</span><span>Si el cliente se ha medido después, pídele que guarde la medición nueva y te reenvíe el mensaje.</span><span><button type="button" class="mini-btn" data-action="track-client" data-id="${escapeHtml(r.client.id)}">📈 Ver su seguimiento</button>`;
+}
 /* Lee TODOS los códigos de un texto (se pueden pegar los mensajes de varios clientes a la vez) y los agrupa por cliente. */
 async function parseClientLogs(text){
   const re=new RegExp(`${JRCodec.LOG_PREFIX.replace('.','\\.')}([zj][A-Za-z0-9_-]+)`,'g');
@@ -2009,7 +2017,7 @@ function openImportModal(prefill=''){
       const newW=[...r.fresh].filter(e=>typeof e.weight==='number').sort((a,b)=>`${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).at(-1);
       const q=[...r.fresh].reverse().find(e=>e.checkin)?.checkin;
       return `<div class="import-card ${r.fresh.length||r.freshX.length||r.newDislikes.length?'':'muted-card'}"><strong>${escapeHtml(r.client.name)}</strong>
-        <span>${r.fresh.length?`${r.fresh.length} registro(s) nuevo(s)`:'Nada nuevo (ya importado)'}${r.freshX.length?` · ${r.freshX.length} comida(s) fuera del plan`:''}${r.discarded?` · ${r.discarded} descartado(s) por datos fuera de rango`:''}</span>
+        <span>${r.fresh.length?`${r.fresh.length} registro(s) nuevo(s)`:alreadyText(r)}${r.freshX.length?` · ${r.freshX.length} comida(s) fuera del plan`:''}${r.discarded?` · ${r.discarded} descartado(s) por datos fuera de rango`:''}</span>
         ${newW?`<span>⚖️ ${fmt1(newW.weight)} kg${prev?` (${sign(newW.weight-prev.weight)} kg)`:''} · ${formatDate(newW.date)}</span>`:''}${q?`<span>📝 ${escapeHtml(checkinText(q))}</span>`:''}${r.newDislikes.length?`<span class="import-dislikes">🙅 Pide no tener: <strong>${r.newDislikes.map(t=>`${escapeHtml(dislikeLabel(t))} <small>(${dislikeCount(t)} alimentos)</small>`).join(', ')}</strong><br><small>Se añadirá a su ficha «No le gusta» al importar. Su plan actual no cambia: genera uno nuevo para que se apliquen.</small></span>`:''}</div>`;}).join('')}
       ${out.errors.map(e=>`<div class="diet-alert danger">${escapeHtml(e)}</div>`).join('')}`;
     if(pending.length){const btn=$('#import-confirm');btn.textContent=pending.length>1?`Importar ${pending.length} clientes`:`Importar ${pending[0].client.name}`;btn.classList.remove('hidden');}
