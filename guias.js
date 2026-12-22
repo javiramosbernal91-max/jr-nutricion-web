@@ -244,7 +244,20 @@ window.JR_CHALLENGES = [
   {id:'noalcohol', icon:'🚫', title:'Semana sin alcohol', how:'Ni cerveza, ni vino, ni copas. Mejora el descanso y la recuperación.'},
   {id:'slow', icon:'🐢', title:'Comer despacio', how:'Suelta los cubiertos entre bocado y bocado y mastica bien. Para cuando estés a gusto, sin terminar el plato por obligación.'},
   {id:'veg2', icon:'🥗', title:'Verdura en comida y cena', how:'Que la comida y la cena lleven siempre verdura o ensalada.'},
-  {id:'plan', icon:'📋', title:'Plan completo', how:'Haz todas las comidas del plan del día y márcalas como hechas.'}
+  {id:'plan', icon:'📋', title:'Plan completo', how:'Haz todas las comidas del plan del día y márcalas como hechas.'},
+  // 1.35.0
+  {id:'breakfast', icon:'🍳', title:'Desayuno del plan', how:'Desayuna cada día una de las opciones de tu plan, sin saltártelo ni improvisar.'},
+  {id:'prep', icon:'🥡', title:'Llevar la comida preparada', how:'Prepara la noche antes (o el domingo) lo que vas a comer fuera de casa al día siguiente.'},
+  {id:'stairs', icon:'🪜', title:'Escaleras siempre', how:'Usa las escaleras en lugar del ascensor o las escaleras mecánicas cada vez que puedas.'},
+  {id:'nosnack', icon:'🍫', title:'Sin picoteo entre horas', how:'Nada fuera de las comidas del plan: si tienes hambre, agua, infusión o una fruta si tu plan la lleva.'},
+  {id:'bedtime', icon:'📴', title:'Pantallas fuera antes de dormir', how:'Deja el móvil y la tele 30 minutos antes de acostarte: lee, estira o prepara el día siguiente.'},
+  {id:'legumes', icon:'🫘', title:'Legumbre 3 veces esta semana', how:'Come legumbre (lentejas, garbanzos, alubias, guisantes o soja) al menos 3 días; marca los días que la comas. La guía de la AESAN recomienda al menos 4 raciones por semana.', src:'AESAN, 2022', goal:3},
+  {id:'fish', icon:'🐟', title:'Pescado 3 veces esta semana', how:'Come pescado al menos 3 días, y que alguno sea azul (sardina, caballa, salmón, boquerón). La AESAN recomienda 3 o más raciones por semana.', src:'AESAN, 2022', goal:3},
+  {id:'stretch', icon:'🧘', title:'10 minutos de movilidad', how:'Dedica 10 minutos a estiramientos o movilidad, por ejemplo al levantarte o antes de dormir.'},
+  {id:'weigh', icon:'⚖️', title:'Pesar las raciones', how:'Usa la báscula de cocina en las comidas de casa para aprender cómo son las cantidades de tu plan.'},
+  {id:'shopping', icon:'🛒', title:'Compra con lista', how:'Haz la compra solo con la lista de tu plan (botón «Lista de la compra») y sin ir con hambre. Marca el día que compres y los que no compres nada fuera de la lista.'},
+  {id:'mindful', icon:'🙏', title:'Hambre de verdad', how:'Antes de comer algo fuera del plan, pregúntate si es hambre o es aburrimiento, estrés o costumbre. Espera 10 minutos con un vaso de agua.'},
+  {id:'outdoor', icon:'🌳', title:'Un rato al aire libre', how:'Sal al exterior al menos 20 minutos al día: paseo, terraza o parque. Si puedes, con luz de la mañana.'}
 ];
 window.JR_CHALLENGE_GOAL = 5;
 window.JR_WEEK_KEY = function(d){ const x=new Date(d||new Date()); x.setHours(12,0,0,0); const wd=(x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x.toISOString().slice(0,10); };

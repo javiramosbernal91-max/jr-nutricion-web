@@ -200,7 +200,14 @@
     rec.m = rec.m.includes(name) ? rec.m.filter(n=>n!==name) : [...rec.m, name]; rec.sent=false; done[t]=rec;
     Object.keys(done).sort().slice(0,-60).forEach(k=>delete done[k]); store.set(doneKey, done);
     const on=rec.m.includes(name); btn.classList.toggle('on',on); btn.textContent=on?'✓ Hecha':'Marcar hecha'; btn.setAttribute('aria-pressed',String(on));
-    renderMeals(); updateSend();
+    autoPlanChallenge(t, di); renderMeals(); updateSend();
+  }
+  // 1.35.0: con el reto «Plan completo», el día se marca solo al tener todas las comidas del día hechas.
+  function autoPlanChallenge(t, di){
+    const cur=currentChallenge(); if(!cur) return; let r=retos[cur.wk]; const id=r&&r.id||cur.c.id; if(id!=='plan') return;
+    if(!r||r.id!=='plan') r={id:'plan',d:[]}; const all=(done[t]?.m.length||0)>=(plan.days[di]?.m.length||1);
+    const had=r.d.includes(t); if(all&&!had) r.d=[...r.d,t].sort(); else if(!all&&had) r.d=r.d.filter(x=>x!==t); else return;
+    retos[cur.wk]=r; store.set(rtKey,retos); if(all&&r.d.length===(cur.c.goal||window.JR_CHALLENGE_GOAL||5)) celebrate('🏆 ¡Reto «Plan completo» superado!');
   }
   function adherence(days=7){
     const out=[]; const base=new Date(`${todayISO()}T12:00:00`);
@@ -219,16 +226,65 @@
   function renderChallenge(){
     const box=$('#challenge'); if(!box) return; box.textContent=''; const cur=currentChallenge();
     if(!cur){ box.classList.add('hidden'); return; } box.classList.remove('hidden');
-    const {wk,c}=cur; let r=retos[wk]; if(!r||r.id!==c.id){ r={id:c.id,d:[]}; }
-    const goal=window.JR_CHALLENGE_GOAL||5; const n=r.d.length;
+    let {wk,c}=cur; const L=window.JR_CHALLENGES; const fixed=!!L.find(x=>x.id===plan.ch);
+    // 1.35.0: si el entrenador no ha fijado uno, el cliente puede elegir otro reto esta semana (se guarda en retos[wk].id).
+    if(!fixed&&retos[wk]&&L.find(x=>x.id===retos[wk].id)) c=L.find(x=>x.id===retos[wk].id);
+    let r=retos[wk]; if(!r||r.id!==c.id){ r={id:c.id,d:[]}; }
+    const goal=c.goal||window.JR_CHALLENGE_GOAL||5; const n=r.d.length;
     box.append(el('h3',{textContent:`🎯 Reto de la semana: ${c.icon} ${c.title}`}), el('p',{className:'fine',textContent:c.how+(c.src?` (${c.src})`:'')}));
     const row=el('div',{className:'rt-days'}); const base=new Date(`${wk}T12:00:00`); const today=todayISO();
     ['L','M','X','J','V','S','D'].forEach((lab,i)=>{ const d=new Date(base); d.setDate(d.getDate()+i); const k=d.toISOString().slice(0,10); const on=r.d.includes(k); const future=k>today;
       const b=el('button',{type:'button',className:'rt-day'+(on?' on':'')+(k===today?' today':''),textContent:on?'✓':lab,disabled:future}); b.setAttribute('aria-pressed',String(on)); b.setAttribute('aria-label',`${lab} ${k}${on?' cumplido':''}`);
-      b.addEventListener('click',()=>{ const rr=retos[wk]&&retos[wk].id===c.id?retos[wk]:{id:c.id,d:[]}; rr.d=rr.d.includes(k)?rr.d.filter(x=>x!==k):[...rr.d,k].sort(); retos[wk]=rr;
-        Object.keys(retos).sort().slice(0,-12).forEach(x=>delete retos[x]); if(!store.set(rtKey,retos)) toast('No se ha podido guardar en este navegador.'); renderChallenge(); updateSend(); });
+      b.addEventListener('click',()=>{ const rr=retos[wk]&&retos[wk].id===c.id?retos[wk]:{id:c.id,d:[]}; const wasWon=rr.d.length>=goal; rr.d=rr.d.includes(k)?rr.d.filter(x=>x!==k):[...rr.d,k].sort(); retos[wk]=rr;
+        Object.keys(retos).sort().slice(0,-12).forEach(x=>delete retos[x]); if(!store.set(rtKey,retos)) toast('No se ha podido guardar en este navegador.'); renderChallenge(); renderWeek(); updateSend(); if(!wasWon&&rr.d.length>=goal) celebrate(`🏆 ¡Reto «${c.title}» superado!`); });
       row.append(b); });
     box.append(row, el('p',{className:'rt-status'+(n>=goal?' won':''),textContent: n>=goal?`🏆 ¡Reto superado! ${n} de 7 días.`:`${n} de 7 días · te faltan ${goal-n} para superarlo (${goal} de 7).`}));
+    // Logros: semanas superadas y racha (semanas seguidas superando el reto, contando hasta la anterior si esta aún no está).
+    const st=challengeStats(); if(st.total){ const parts=[`🏅 ${st.total} reto${st.total===1?'':'s'} superado${st.total===1?'':'s'}`]; if(st.streak>=2) parts.push(`🔥 racha de ${st.streak} semanas`);
+      box.append(el('p',{className:'rt-badges',textContent:parts.join(' · ')})); const bd=BADGES.filter(x=>x.ok(st)); if(bd.length) box.append(el('div',{className:'rt-medals'},bd.map(x=>el('span',{className:'rt-medal',title:x.t,textContent:`${x.i} ${x.t}`})))); }
+    if(!fixed){ const det=el('details',{className:'rt-change'}); det.append(el('summary',{textContent:'Elegir otro reto esta semana'}));
+      const sel=el('select'); sel.setAttribute('aria-label','Reto de esta semana'); L.forEach(x=>sel.append(el('option',{value:x.id,textContent:`${x.icon} ${x.title}`,selected:x.id===c.id})));
+      sel.addEventListener('change',()=>{ const nx=L.find(x=>x.id===sel.value); if(!nx) return; if(r.d.length&&!confirm('Cambiar de reto borra los días marcados de esta semana. ¿Seguir?')){ sel.value=c.id; return; }
+        retos[wk]={id:nx.id,d:[]}; store.set(rtKey,retos); renderChallenge(); renderWeek(); updateSend(); });
+      det.append(sel); box.append(det); }
+  }
+  const BADGES=[{i:'🥉',t:'Primer reto',ok:s=>s.total>=1},{i:'🥈',t:'5 retos',ok:s=>s.total>=5},{i:'🥇',t:'10 retos',ok:s=>s.total>=10},{i:'🔥',t:'3 semanas seguidas',ok:s=>s.best>=3},{i:'💎',t:'8 semanas seguidas',ok:s=>s.best>=8}];
+  function challengeStats(){
+    const L=window.JR_CHALLENGES||[]; const won=w=>{ const r=retos[w]; if(!r) return false; const c=L.find(x=>x.id===r.id); return (r.d||[]).length>=((c&&c.goal)||window.JR_CHALLENGE_GOAL||5); };
+    const weeks=Object.keys(retos).sort(); const total=weeks.filter(won).length;
+    let best=0,run=0,prev=null; weeks.forEach(w=>{ const consecutive=prev&&(new Date(`${w}T12:00:00`)-new Date(`${prev}T12:00:00`))/864e5===7; if(won(w)){ run=consecutive&&run?run+1:1; best=Math.max(best,run);} else run=0; prev=w; });
+    let streak=0; const d=new Date(`${window.JR_WEEK_KEY()}T12:00:00`); if(!won(window.JR_WEEK_KEY())) d.setDate(d.getDate()-7);
+    while(won(d.toISOString().slice(0,10))){ streak++; d.setDate(d.getDate()-7); }
+    return {total,best,streak};
+  }
+  function celebrate(msg){ toast(msg); const fx=el('div',{className:'confetti',textContent:'🎉'}); document.body.append(fx); setTimeout(()=>fx.remove(),1600); try{ navigator.vibrate&&navigator.vibrate([60,40,60]); }catch(e){} }
+  // 1.35.0: «Ahora toca» (siguiente comida del día que se ve, por hora) y «Tu semana» (resumen de lunes a hoy).
+  function renderNow(){
+    const box=$('#now-next'); if(!box) return; box.textContent=''; const day=plan.days[activeDay]; if(!day){ box.classList.add('hidden'); return; }
+    const now=new Date(); const mins=now.getHours()*60+now.getMinutes(); const t=todayISO(); const toM=h=>{ const [a,b]=String(h).split(':').map(Number); return a*60+b; };
+    const pend=day.m.map((m,mi)=>({m,mi})).filter(({m})=>m.h&&!(done[t]&&done[t].d===activeDay&&done[t].m.includes(m.n)));
+    if(!pend.length){ box.classList.add('hidden'); return; }
+    // La comida «actual» es la última cuya hora ya pasó (margen de 90 min); si no, la próxima.
+    const late=pend.filter(({m})=>toM(m.h)<=mins&&mins-toM(m.h)<=90).pop(); const next=pend.find(({m})=>toM(m.h)>mins); const pick=late||next;
+    if(!pick){ box.classList.add('hidden'); return; }
+    const diff=toM(pick.m.h)-mins; const when= late?'Ahora toca':diff<=60?`En ${diff} min`:`Próxima, a las ${pick.m.h}`;
+    const go=el('button',{type:'button',className:'btn',textContent:'Ver comida'}); go.addEventListener('click',()=>{ const c=document.getElementById(`meal-${activeDay}-${pick.mi}`); if(c){ c.scrollIntoView({behavior:'smooth',block:'start'}); c.classList.add('flash'); setTimeout(()=>c.classList.remove('flash'),1500);} });
+    box.append(el('div',{},[el('strong',{textContent:`⏰ ${when}: `}),document.createTextNode(`${pick.m.n}${late?` (${pick.m.h})`:''}`)]), go); box.classList.remove('hidden');
+  }
+  function renderWeek(){
+    const box=$('#my-week'); if(!box) return; box.textContent=''; const wk=window.JR_WEEK_KEY?window.JR_WEEK_KEY():null; if(!wk){ box.classList.add('hidden'); return; }
+    const today=todayISO(); let a=0,b=0,days=0; const base=new Date(`${wk}T12:00:00`);
+    for(let i=0;i<7;i++){ const d=new Date(base); d.setDate(d.getDate()+i); const k=d.toISOString().slice(0,10); if(k>today) break; const r=done[k]; if(r){ const tot=plan.days[r.d]?.m.length||0; if(tot){ a+=Math.min(r.m.length,tot); b+=tot; days++; } } }
+    const ws=entries.filter(e=>typeof e.w==='number').sort((x,y)=>`${x.d}${x.t||''}`.localeCompare(`${y.d}${y.t||''}`)); const last=ws.at(-1); const prevW=last?ws.filter(e=>e.d<wk).at(-1):null;
+    const cur=currentChallenge(); const rr=cur?(retos[cur.wk]||{id:cur.c.id,d:[]}):null; const rc=rr&&(window.JR_CHALLENGES||[]).find(x=>x.id===rr.id);
+    const items=[];
+    items.push(`✅ Comidas hechas: ${b?`${Math.round(a*100/b)} % (${days} día${days===1?'':'s'})`:'aún ninguna'}`);
+    if(rc) items.push(`🎯 Reto: ${rr.d.length}/${rc.goal||window.JR_CHALLENGE_GOAL||5}`);
+    if(last&&last.d>=wk) items.push(`⚖️ ${fmt1(last.w)} kg${prevW?` (${last.w-prevW.w>=0?'+':''}${fmt1(last.w-prevW.w)} kg)`:''}`);
+    else items.push('⚖️ Sin pesarte esta semana');
+    if(offplan.some(x=>x.d>=wk)) items.push(`🍔 ${offplan.filter(x=>x.d>=wk).length} fuera del plan`);
+    box.append(el('h3',{textContent:'📅 Tu semana'}), el('ul',{className:'wk-list'},items.map(t=>el('li',{textContent:t}))));
+    box.classList.remove('hidden');
   }
   function renderDoneSummary(){
     const box=$('#done-summary'); if(!box) return; box.textContent='';
@@ -238,7 +294,7 @@
     box.classList.remove('hidden');
   }
   function mealCard(m, di=0, mi=0){
-    const card = el('article',{className:'meal'});
+    const card = el('article',{className:'meal',id:`meal-${di}-${mi}`});
     const t=todayISO(); const isDone=!!(done[t]&&done[t].d===di&&done[t].m.includes(m.n));
     const doneBtn=el('button',{type:'button',className:'done-btn'+(isDone?' on':''),textContent:isDone?'✓ Hecha':'Marcar hecha'}); doneBtn.setAttribute('aria-pressed',String(isDone));
     doneBtn.title='Marca las comidas que has hecho hoy: tu entrenador verá tu cumplimiento';
@@ -280,7 +336,7 @@
       day.m.forEach((m,mi)=>block.append(mealCard(m, di, mi)));
       wrap.append(block);
     });
-    renderDoneSummary(); renderChallenge();
+    renderDoneSummary(); renderChallenge(); renderNow(); renderWeek();
     const sw = $('#day-switch');
     if(plan.days.length>1){
       sw.textContent='';
@@ -366,7 +422,7 @@
     });
     box.append(el('div',{className:'table-wrap'},[el('table',{},[el('thead',{},[head]), body])]));
   }
-  function refreshLog(){ renderProgress(); renderHistory(); updateSend(); renderReview(); }
+  function refreshLog(){ renderWeek(); renderProgress(); renderHistory(); updateSend(); renderReview(); }
   function save(){ if(!store.set(logKey, entries)) toast('No se ha podido guardar en este navegador. Comprueba que no estás en modo privado.'); }
 
   async function buildMessage(){
