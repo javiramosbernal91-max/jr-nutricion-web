@@ -69,6 +69,13 @@ const CIQUAL_YIELDS = {
   'f-22':[102,'CIQUAL 2020: patata pelada cruda (4008) → hervida (4028)'],
   'bedca-1072':[285,'CIQUAL 2020: pasta seca al huevo cruda (9821) → hervida (9822)']
 };
+/* 1.29.2 · Aproximados donde las fuentes oficiales no dan el par exacto o no coinciden. Para los alimentos BEDCA se usa
+   la energía de BEDCA en crudo ÷ cocinado, que es lo que mantiene las kcal del plan al comprar en crudo. */
+const APPROX_YIELDS = {
+  'f-23':[90,'aproximado: CIQUAL 2020 boniato crudo (4101, 81 kcal) ÷ boniato asado de la base (90 kcal); CIQUAL no tiene asado'],
+  'bedca-1009':[340,'aproximado: BEDCA arroz integral crudo (384 kcal) ÷ hervido (112 kcal); CIQUAL da menos (≈ 190) con su arroz más seco'],
+  'bedca-1076':[285,'aproximado: BEDCA pasta integral cruda (346 kcal) ÷ hervida (121 kcal); CIQUAL da menos (≈ 195)']
+};
 const MEASURES = {waist:'Cintura', hip:'Cadera', chest:'Pecho', arm:'Brazo (relajado)', thigh:'Muslo', calf:'Gemelo'};
 const DEFAULT_SETTINGS = {clientPageUrl:'', coachName:'JR Training Performance', coachPhone:'', measures:['waist','hip','chest','arm','thigh'], showMacrosToClient:false, mealStructure:null, comp:50, reviewDay:'MO', reviewTime:'09:00', trendStep:5, keepTol:0.25, appUrl:'', allowSwaps:true};
 const REVIEW_DAYS = {MO:'Lunes',TU:'Martes',WE:'Miércoles',TH:'Jueves',FR:'Viernes',SA:'Sábado',SU:'Domingo'};
@@ -202,6 +209,7 @@ function normalizeState(s){
   // 1.29.1: rendimiento crudo→cocinado estimado con CIQUAL 2020 (ANSES) para los cocinados de la base. Solo si el
   // profesional no ha puesto el suyo, y una sola vez (si luego lo borra, no vuelve).
   if(!s.settings.yieldsV1){Object.entries(CIQUAL_YIELDS).forEach(([id,[y,src]])=>{const f=s.foods.find(x=>x.id===id);if(f&&!(f.yieldPer100>0)){f.yieldPer100=y;f.yieldSrc=src;}});s.settings.yieldsV1=true;}
+  if(!s.settings.yieldsV2){Object.entries(APPROX_YIELDS).forEach(([id,[y,src]])=>{const f=s.foods.find(x=>x.id===id);if(f&&!(f.yieldPer100>0)){f.yieldPer100=y;f.yieldSrc=src;}});s.settings.yieldsV2=true;}
   if(!Array.isArray(s.templates))s.templates=[];
   if(!Array.isArray(s.deleted))s.deleted=[];
   // 1.11.1: la página del cliente pasa de Netlify (subidas en pausa) a Cloudflare, que se actualiza sola con la app.
@@ -1214,7 +1222,7 @@ function openFoodModal(id){
     <label class="field"><span>Proteína (g) *</span><input name="p" type="number" min="0" max="100" step="0.1" required value="${food?.p??''}"></label>
     <label class="field"><span>Hidratos (g) *</span><input name="c" type="number" min="0" max="100" step="0.1" required value="${food?.c??''}"></label>
     <label class="field"><span>Grasas (g) *</span><input name="f" type="number" min="0" max="100" step="0.1" required value="${food?.f??''}"></label>
-    <label class="field"><span>Cocinado: 100 g en crudo pesan… (g)</span><input name="yld" type="number" min="20" max="600" step="1" inputmode="numeric" value="${food?.yieldPer100??''}" title="${escapeHtml(food?.yieldSrc||'')}" placeholder="Solo si tienes el dato">${food?.yieldSrc?`<small class="small-muted">Estimado con ${escapeHtml(food.yieldSrc.replace(/^CIQUAL 2020: /,'CIQUAL 2020 (ANSES): '))}. Cámbialo si tu fuente o tu forma de cocinar dan otra cifra.</small>`:''}</label>
+    <label class="field"><span>Cocinado: 100 g en crudo pesan… (g)</span><input name="yld" type="number" min="20" max="600" step="1" inputmode="numeric" value="${food?.yieldPer100??''}" title="${escapeHtml(food?.yieldSrc||'')}" placeholder="Solo si tienes el dato">${food?.yieldSrc?`<small class="small-muted">${/^aproximado/.test(food.yieldSrc)?'Dato ':'Estimado con '}${escapeHtml(food.yieldSrc.replace(/^CIQUAL 2020: /,'CIQUAL 2020 (ANSES): '))}. Cámbialo si tu fuente o tu forma de cocinar dan otra cifra.</small>`:''}</label>
     <label class="field"><span>Precio aproximado (€ por ${food?.unit==='ml'?'litro':'kg'}, tal como se compra)</span><input name="price" type="number" min="0" max="500" step="0.01" inputmode="decimal" value="${food?.price??''}" placeholder="Para el coste de la lista"></label>
     <p class="small-muted full">El rendimiento sirve para que la lista de la compra diga cuánto comprar en crudo de los alimentos que el plan pesa cocinados. Pon la cifra de tu fuente (envase o tabla oficial); la app no la inventa. El precio solo lo ves tú.</p>
     <label class="field full"><span>Uso sugerido</span><div class="checkbox-line">${['breakfast','snack','lunch','dinner'].map(t=>`<label><input type="checkbox" name="tags" value="${t}" ${(food?.tags||[]).includes(t)?'checked':''}> ${{breakfast:'Desayuno',snack:'Tentempié',lunch:'Comida',dinner:'Cena'}[t]}</label>`).join(' ')}</div></label>
