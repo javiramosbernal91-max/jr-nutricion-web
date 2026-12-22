@@ -19,6 +19,7 @@
     get(key, fallback){ try { const v=JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch(e){ return fallback; } },
     set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } }
   };
+  let swKey = null, swaps = [], doneKey = null, done = {};
   let plan = null, logKey = null, entries = [], offKey = null, offplan = [], likesKey = null, likes = {g:[], sent:true}, toastTimer, activeDay = 0, dayInit = false;
   const CATS = new Set(['p','c','f','v','o','r']);
   const CAT_NAMES = {p:'Proteínas', c:'Hidratos', f:'Grasas', v:'Frutas y verduras', o:'Otros', r:'Recetas'};
@@ -40,8 +41,8 @@
   let REF = null;
   const refs = () => {
     if(REF) return REF; const byName=new Map(), bedca=new Map(), rec=new Map();
-    (window.JR_BASE_FOODS||[]).forEach(f=>byName.set(f[0],{n:f[0],k:f[2],u:f[6]==='ml'?'ml':'g',c:CC(f[1])}));
-    (window.BEDCA_FOODS||[]).forEach(f=>{const o={n:f[1],k:f[3],u:'g',c:CC(f[2])};bedca.set(String(f[0]),o);if(!byName.has(f[1]))byName.set(f[1],o);});
+    (window.JR_BASE_FOODS||[]).forEach(f=>byName.set(f[0],{n:f[0],k:f[2],pr:f[3],ch:f[4],fa:f[5],u:f[6]==='ml'?'ml':'g',c:CC(f[1])}));
+    (window.BEDCA_FOODS||[]).forEach(f=>{const o={n:f[1],k:f[3],pr:f[4],ch:f[5],fa:f[6],u:'g',c:CC(f[2])};bedca.set(String(f[0]),o);if(!byName.has(f[1]))byName.set(f[1],o);});
     (window.JR_RECIPES||[]).forEach(r=>rec.set(r.id,r));
     return REF={byName,bedca,rec};
   };
@@ -49,6 +50,13 @@
     const R=refs().rec.get(id); if(!R) return null;
     const parts=R.items.map(([n,g])=>{const f=refs().byName.get(n);return f?{f,g:Number(g)}:null;}); if(parts.some(x=>!x)) return null;
     const total=parts.reduce((a,x)=>a+x.g,0); return {R,parts,total,kcal:parts.reduce((a,x)=>a+x.f.k*x.g/100,0)};
+  }
+  function swapFood(ref){
+    if(typeof ref!=='string') return null; let f=null;
+    if(/^j\d+$/.test(ref)){ const b=(window.JR_BASE_FOODS||[])[Number(ref.slice(1))-1]; if(b) f=refs().byName.get(b[0]); }
+    else if(/^b\d+$/.test(ref)) f=refs().bedca.get(ref.slice(1));
+    if(!f || !['p','c','f','v'].includes(f.c)) return null;
+    return {...f, ps:(window.JR_PORTIONS||{})[f.n]||null};
   }
   function expandRef(it){
     if(!Array.isArray(it)||it.length!==2||typeof it[0]!=='string') return it;
@@ -87,6 +95,9 @@
       f:d.f&&typeof d.f==='object'?{l:str(d.f.l,60), s:hhmm(d.f.s), e:hhmm(d.f.e), no:str(d.f.no,200)}:null,
       fm:(Array.isArray(d.fm)?d.fm:[]).slice(0,10).map(x=>({n:str(x?.n,50)||'Comida libre', w:str(x?.w,60), x:Math.min(7,Math.max(1,Math.round(Number(x?.x))||1)), r:str(x?.r,40), no:str(x?.no,200)})),
       sp:(Array.isArray(d.sp)?d.sp:[]).slice(0,20).map(x=>({n:str(x?.n,90), a:num(x?.a,0,5000), u:str(x?.u,10), t:str(x?.t,140), d:str(x?.d,40), no:str(x?.no,200)})).filter(x=>x.n),
+      // 1.29.0: alimentos que el entrenador permite como cambio (ya sin los excluidos de la ficha) y rendimiento crudo→cocinado.
+      sw:(Array.isArray(d.sw)?d.sw:[]).slice(0,200).map(swapFood).filter(Boolean),
+      yl:Object.fromEntries((d.yl&&typeof d.yl==='object'?Object.entries(d.yl):[]).slice(0,200).map(([k,v])=>[str(k,100),num(v,0.2,6)]).filter(([k,v])=>k&&v!==null)),
       cut:(d.cut&&num(d.cut.c,30,200)!==null&&!Number.isNaN(new Date(d.cut.w).getTime()))?{c:num(d.cut.c,30,200), w:str(d.cut.w,16), f:str(d.cut.f,16)}:null,
       rc:(Array.isArray(d.rc)?d.rc:[]).slice(0,20).map(r=>{
         if(r&&typeof r.r==='string'){const x=recipeParts(r.r); const g=num(r.g,1,5000); if(!x||g===null) return null; const k=g/x.total;
@@ -128,6 +139,9 @@
     entries = (store.get(logKey, []) || []).filter(e=>e && /^\d{4}-\d{2}-\d{2}$/.test(e.d));
     offKey = `jr-cliente-fuera-${plan.c.id}`;
     offplan = (store.get(offKey, []) || []).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.d));
+    swKey = `jr-cliente-cambios-${plan.c.id}`; swaps = (store.get(swKey, [])||[]).filter(x=>x&&typeof x.k==='string'&&x.to&&typeof x.to.n==='string');
+    doneKey = `jr-cliente-hechas-${plan.c.id}`; const dn = store.get(doneKey, {}); done = dn&&typeof dn==='object'&&!Array.isArray(dn)?dn:{};
+    applySwaps();
     likesKey = `jr-cliente-gustos-${plan.c.id}`;
     const lk = store.get(likesKey, null);
     likes = {g:Array.isArray(lk?.g)?lk.g.filter(t=>typeof t==='string'&&t.trim()).slice(0,40):[], sent:lk?lk.sent!==false:true};
@@ -148,9 +162,65 @@
       box.classList.remove('hidden');
     }
   }
-  function mealCard(m){
+  /* ================= CAMBIAR UN ALIMENTO (1.29.0) =================
+     Solo entre los alimentos que permite el entrenador (sin sus excluidos, alérgenos ni «no le gusta»).
+     La cantidad iguala el nutriente principal del grupo; las kcal y el resto pueden variar: se avisa y el entrenador lo ve. */
+  const MAIN = {p:['pr','proteína'], c:['ch','hidratos'], f:['fa','grasa'], v:['k','kcal']};
+  const MIN100 = {pr:5, ch:5, fa:3, k:5};
+  function applySwaps(){
+    swaps.forEach(x=>{ const [di,mi,oi,ii]=x.k.split('|').map(Number); const it=plan.days[di]?.m[mi]?.o[oi]?.i[ii];
+      if(!it || it[0]!==x.from) return; const t=x.to;
+      plan.days[di].m[mi].o[oi].i[ii]=[t.n, x.tq, t.u, Math.round(t.k*x.tq/100), t.c, null, t.ps||null, {from:x.from, fq:x.fq}]; });
+  }
+  function swapOptions(it){
+    const cat=it[4]; const main=MAIN[cat]; if(!main || !plan.sw.length) return [];
+    const orig=refs().byName.get(it[0]); const key=orig?main[0]:'k';
+    const target = key==='k' ? (orig?orig.k*it[1]/100:it[3]) : orig[key]*it[1]/100; if(!(target>0)) return [];
+    return plan.sw.filter(f=>f.c===cat && f.n!==it[0] && f[key]>=MIN100[key]).map(f=>{ const q=Math.min(1500, Math.max(5, Math.round(target/(f[key]/100)/5)*5));
+      return {f, q, dk:Math.round(f.k*q/100-(orig?orig.k*it[1]/100:it[3]||0)), by:key==='k'?'kcal':main[1]}; }).sort((a,b)=>Math.abs(a.dk)-Math.abs(b.dk));
+  }
+  async function reloadPlanView(){ await loadPlan(); renderMeals(); }
+  function openSwap(li, it, k){
+    const open=li.nextElementSibling; if(open && open.classList.contains('swap-box')){ open.remove(); return; }
+    document.querySelectorAll('.swap-box').forEach(b=>b.remove());
+    const opts=swapOptions(it); const box=el('li',{className:'swap-box'});
+    if(!opts.length){ box.append(el('p',{className:'fine',textContent:'No hay cambios disponibles para este alimento. Pregunta a tu entrenador.'})); li.after(box); return; }
+    box.append(el('p',{className:'fine',textContent:`Cambiar ${it[0]} por… (misma cantidad de ${opts[0].by}). Es orientativo: las kcal y otros nutrientes pueden variar y tu entrenador verá el cambio cuando le envíes tu registro.`}));
+    const list=el('div',{className:'swap-list'});
+    opts.slice(0,14).forEach(o=>{ const b=el('button',{type:'button',className:'swap-opt'},[el('span',{textContent:o.f.n}), el('small',{textContent:`${qtyTxt(o.q,o.f.u,o.f.ps)} · ${o.dk>0?'+':''}${o.dk} kcal`})]);
+      b.addEventListener('click',async()=>{ swaps=swaps.filter(x=>x.k!==k); swaps.push({k, from:it[0], fq:it[1], to:{n:o.f.n,u:o.f.u,k:o.f.k,c:o.f.c,ps:o.f.ps}, tq:o.q, d:todayISO(), sent:false}); store.set(swKey,swaps); await reloadPlanView(); updateSend(); toast(`Cambiado: ${o.f.n}.`); });
+      list.append(b); });
+    box.append(list); li.after(box);
+  }
+  /* ================= COMIDAS HECHAS (1.29.0) ================= */
+  function toggleDone(di, name, btn){
+    const t=todayISO(); const rec=done[t]&&done[t].d===di?done[t]:{d:di,m:[]};
+    rec.m = rec.m.includes(name) ? rec.m.filter(n=>n!==name) : [...rec.m, name]; rec.sent=false; done[t]=rec;
+    Object.keys(done).sort().slice(0,-60).forEach(k=>delete done[k]); store.set(doneKey, done);
+    const on=rec.m.includes(name); btn.classList.toggle('on',on); btn.textContent=on?'✓ Hecha':'Marcar hecha'; btn.setAttribute('aria-pressed',String(on));
+    renderMeals(); updateSend();
+  }
+  function adherence(days=7){
+    const out=[]; const base=new Date(`${todayISO()}T12:00:00`);
+    for(let i=0;i<days;i++){ const d=new Date(base); d.setDate(d.getDate()-i); const k=d.toISOString().slice(0,10); const r=done[k]; if(!r) continue;
+      const total=plan.days[r.d]?.m.length||0; if(total) out.push([k, Math.min(r.m.length,total), total]); }
+    return out;
+  }
+  function renderDoneSummary(){
+    const box=$('#done-summary'); if(!box) return; box.textContent='';
+    const t=todayISO(); const today=done[t]; const wk=adherence(7); const a=wk.reduce((x,r)=>x+r[1],0), b=wk.reduce((x,r)=>x+r[2],0);
+    const todayTxt = today ? `Hoy: ${today.m.length} de ${plan.days[today.d]?.m.length||0} comidas hechas.` : 'Hoy aún no has marcado ninguna comida.';
+    box.append(el('strong',{textContent:'✅ Comidas hechas'}), el('span',{textContent:` ${todayTxt}${b?` Últimos 7 días: ${Math.round(a*100/b)} % (${wk.length} día${wk.length===1?'':'s'} marcados).`:''}`}));
+    box.classList.remove('hidden');
+  }
+  function mealCard(m, di=0, mi=0){
     const card = el('article',{className:'meal'});
-    card.append(el('div',{className:'meal-head'},[el('h3',{textContent:m.n}), m.h?el('span',{className:'time',textContent:m.h}):null]));
+    const t=todayISO(); const isDone=!!(done[t]&&done[t].d===di&&done[t].m.includes(m.n));
+    const doneBtn=el('button',{type:'button',className:'done-btn'+(isDone?' on':''),textContent:isDone?'✓ Hecha':'Marcar hecha'}); doneBtn.setAttribute('aria-pressed',String(isDone));
+    doneBtn.title='Marca las comidas que has hecho hoy: tu entrenador verá tu cumplimiento';
+    doneBtn.addEventListener('click',()=>toggleDone(di, m.n, doneBtn));
+    card.classList.toggle('is-done',isDone);
+    card.append(el('div',{className:'meal-head'},[el('h3',{textContent:m.n}), m.h?el('span',{className:'time',textContent:m.h}):null, doneBtn]));
     if(!m.o.length) return card;
     const selected = Math.min(Math.max(m.s,0), m.o.length-1);
     const chips = el('div',{className:'chips',role:'group'}); chips.setAttribute('aria-label',`Opciones de ${m.n}`);
@@ -159,7 +229,13 @@
       const panel = el('div',{className:'option'+(oi===selected?'':' hidden')}); panel.dataset.label = `${name}${o.q?' (sin cocinar / para llevar)':''}${oi===selected?' · Recomendada':''}`;
       if(o.q) panel.append(el('p',{className:'quick-hint',textContent:'Opción rápida: sin cocinar o para llevar, con los mismos objetivos.'}));
       if(o.n) panel.append(el('p',{className:'dish-name',textContent:`🍽 ${o.n}`}));
-      const ul = el('ul'); o.i.forEach(([name, qty, unit, , , , spec])=> ul.append(el('li',{},[el('span',{textContent:name}), el('span',{className:'qty',textContent:qtyTxt(qty, unit, spec)})])));
+      const ul = el('ul'); o.i.forEach((it, ii)=>{ const [name, qty, unit, , cat, , spec, sw]=it; const k=`${di}|${mi}|${oi}|${ii}`;
+        const nameBox=el('span',{},[document.createTextNode(name)]);
+        if(sw){ const undo=el('button',{type:'button',className:'link-btn',textContent:'deshacer'}); undo.addEventListener('click',async()=>{ swaps=swaps.filter(x=>x.k!==k); store.set(swKey,swaps); await reloadPlanView(); updateSend(); });
+          nameBox.append(el('small',{className:'swap-tag',textContent:` 🔄 en lugar de ${sw.from} (${fmt1(sw.fq)} ${unit==='ml'?'ml':'g'}) `}), undo); }
+        const li=el('li',{},[nameBox, el('span',{className:'qty',textContent:qtyTxt(qty, unit, spec)})]);
+        if(!sw && plan.sw.length && MAIN[cat]){ const b=el('button',{type:'button',className:'swap-btn',textContent:'⇄',title:'Cambiar por otro alimento'}); b.setAttribute('aria-label',`Cambiar ${name}`); b.addEventListener('click',()=>openSwap(li, it, k)); li.append(b); }
+        ul.append(li); });
       panel.append(ul);
       if(plan.mx && o.t && o.t.every(x=>x!==null)) panel.append(el('div',{className:'totals',textContent:`${fmt1(o.t[0])} kcal · Proteína ${fmt1(o.t[1])} g · Hidratos ${fmt1(o.t[2])} g · Grasas ${fmt1(o.t[3])} g`}));
       const chip = el('button',{type:'button',className:'chip'+(oi===selected?' active':'')+(o.q?' quick':''),textContent:`${name}${oi===selected?' ★':''}`});
@@ -177,9 +253,10 @@
     plan.days.forEach((day, di)=>{
       const block = el('div',{className:'day-block'+(di===activeDay?'':' hidden')});
       if(day.l) block.append(el('h2',{className:'day-title',textContent:day.l}));
-      day.m.forEach(m=>block.append(mealCard(m)));
+      day.m.forEach((m,mi)=>block.append(mealCard(m, di, mi)));
       wrap.append(block);
     });
+    renderDoneSummary();
     const sw = $('#day-switch');
     if(plan.days.length>1){
       sw.textContent='';
@@ -272,15 +349,18 @@
     const payload = {v:1, t:'log', c:{id:plan.c.id, tok:plan.c.tok, n:plan.c.n}, e:entries.map(e=>({i:e.i, d:e.d, t:e.t||'', w:e.w, m:e.m, u:e.u??null, fe:e.fe??null, q:e.q||null, n:e.n})),
       x:offplan.map(x=>({i:x.i, d:x.d, m:x.m, f:x.f, k:x.k, e:x.e, a:x.a}))};
     if(likes.g.length) payload.g = likes.g;
+    const ad = adherence(35); if(ad.length) payload.ad = ad;
+    if(swaps.length) payload.cs = swaps.slice(-40).map(x=>[x.d, x.from, x.fq, x.to.n, x.tq, x.to.u]);
     const code = JRCodec.LOG_PREFIX + await JRCodec.encode(payload);
     const head = `Registro de ${plan.c.n || 'tu cliente'} (${entries.length} medición/es${offplan.length?`, ${offplan.length} comida/s fuera del plan`:''}${likes.g.length?`, ${likes.g.length} alimento/s que no me gustan`:''}) para ${plan.coach.n}.`;
     // Con la dirección de la app del entrenador, el mensaje lleva un enlace que la abre con el registro listo para importar.
     return plan.cfg.au ? `${head}\n👉 Entrenador, toca para importarlo: ${plan.cfg.au}#${code}` : `${head} Pega este mensaje en «Importar registro»:\n${code}`;
   }
+  const hasSomething = () => entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0;
   async function updateSend(){
-    const has = entries.length>0 || offplan.length>0 || likes.g.length>0;
+    const has = entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0;
     ['#send-whatsapp','#send-share','#send-copy'].forEach(s=>{ $(s).classList.toggle('disabled-link',!has); $(s).setAttribute('aria-disabled',String(!has)); });
-    const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length + (likes.g.length && !likes.sent ? 1 : 0);
+    const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length + (likes.g.length && !likes.sent ? 1 : 0) + swaps.filter(x=>!x.sent).length + Object.values(done).filter(r=>!r.sent&&r.m.length).length;
     $('#send-status').textContent = !has ? 'Guarda al menos un registro para poder enviarlo.' : (pending ? `Tienes ${pending} registro(s) sin enviar. Se enviarán todos los guardados; tu entrenador no recibirá duplicados.` : 'Todos tus registros están enviados. Puedes reenviarlos si te lo pide tu entrenador.');
     if(!has){ $('#send-whatsapp').href='#'; return; }
     const msg = await buildMessage();
@@ -288,7 +368,7 @@
     $('#send-text').value = msg;
     $('#send-share').classList.toggle('hidden', typeof navigator.share!=='function');
   }
-  function markSent(){ entries.forEach(e=>{ e.sent=true; }); offplan.forEach(x=>{ x.sent=true; }); likes.sent=true; save(); store.set(offKey, offplan); store.set(likesKey, likes); refreshLog(); }
+  function markSent(){ entries.forEach(e=>{ e.sent=true; }); offplan.forEach(x=>{ x.sent=true; }); likes.sent=true; swaps.forEach(x=>{ x.sent=true; }); Object.values(done).forEach(r=>{ r.sent=true; }); save(); store.set(offKey, offplan); store.set(likesKey, likes); store.set(swKey, swaps); store.set(doneKey, done); refreshLog(); }
 
   function bind(){
     document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{
@@ -317,10 +397,10 @@
       // Lleva directamente al botón de enviar, resaltado.
       const sc=$('#send-whatsapp').closest('.card'); if(sc){ sc.classList.add('send-highlight'); sc.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>sc.classList.remove('send-highlight'),6000); }
     });
-    $('#send-whatsapp').addEventListener('click', ev=>{ if(!entries.length && !offplan.length && !likes.g.length){ ev.preventDefault(); return; } setTimeout(markSent, 300); });
-    $('#send-share').addEventListener('click', async ()=>{ if(!entries.length && !offplan.length && !likes.g.length) return; try { await navigator.share({text:await buildMessage()}); markSent(); } catch(e){ /* cancelado */ } });
+    $('#send-whatsapp').addEventListener('click', ev=>{ if(!hasSomething()){ ev.preventDefault(); return; } setTimeout(markSent, 300); });
+    $('#send-share').addEventListener('click', async ()=>{ if(!hasSomething()) return; try { await navigator.share({text:await buildMessage()}); markSent(); } catch(e){ /* cancelado */ } });
     $('#send-copy').addEventListener('click', async ()=>{
-      if(!entries.length && !offplan.length && !likes.g.length) return; const text = await buildMessage(); const area=$('#send-text');
+      if(!hasSomething()) return; const text = await buildMessage(); const area=$('#send-text');
       try { await navigator.clipboard.writeText(text); toast('Mensaje copiado. Pégalo en el chat con tu entrenador.'); markSent(); }
       catch(e){ area.classList.remove('hidden'); area.focus(); area.select(); toast('Copia el texto seleccionado y envíaselo a tu entrenador.'); }
     });
@@ -476,7 +556,11 @@
     const out=el('div',{className:'shop-out'}); let text='';
     const copy=el('button',{type:'button',className:'btn',textContent:'Copiar lista'});
     copy.addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText(text); toast('Lista copiada.'); }catch(e){ toast('No se pudo copiar automáticamente.'); } });
-    out.addEventListener('click',e=>{ const li=e.target.closest('li'); if(li) li.classList.toggle('done'); });
+    // 1.29.0: lo tachado se guarda en este móvil (por plan) y sigue tachado al volver a abrir la lista.
+    const tickKey=`jr-cliente-compra-${plan.c.id}`; const tk=store.get(tickKey,null); const ticks=new Set(tk&&tk.p===plan.p.d+plan.p.n&&Array.isArray(tk.k)?tk.k:[]);
+    const saveTicks=()=>store.set(tickKey,{p:plan.p.d+plan.p.n,k:[...ticks]});
+    out.addEventListener('click',e=>{ const li=e.target.closest('li[data-k]'); if(!li) return; const on=li.classList.toggle('done'); if(on) ticks.add(li.dataset.k); else ticks.delete(li.dataset.k); saveTicks(); });
+    const clear=el('button',{type:'button',className:'btn',textContent:'Desmarcar todo'}); clear.addEventListener('click',()=>{ ticks.clear(); saveTicks(); draw(); });
     const draw=()=>{
       let counts=dIn.map(i=>Math.min(14,Math.max(0,Math.round(Number(i.value)||0)))); if(wk) counts=plan.days.map(()=>Math.min(4,counts[0])); const total=counts.reduce((a,b)=>a+b,0); const rotate=mode.value==='rotate'; const acc=new Map();
       // 1.28.0: comidas libres descontadas (misma regla que la app del entrenador: x por cada 7 días, desde los últimos días).
@@ -492,7 +576,8 @@
       ['p','c','f','v','o'].forEach(c=>{ const list=[...acc.values()].filter(x=>x.c===c).sort((a,b)=>a.n.localeCompare(b.n,'es')); if(!list.length) return;
         const ul=el('ul'); text+=`\n${CAT_NAMES[c]}\n`;
         list.forEach(x=>{ const pt=x.ps&&(Number(x.ps[3])||x.ps[2]>=50)?ptext(x.ps, x.q):''; const amount=(x.q>=1000?`${fmt1(x.q/1000)} ${x.u==='ml'?'L':'kg'}`:`${Math.round(x.q)} ${x.u}`)+(pt?` (${pt})`:''); const ck=COOKED.test(x.n);
-          ul.append(el('li',{},[el('span',{},[document.createTextNode(x.n)].concat(ck?[el('span',{className:'shop-tag',textContent:/escurrid/i.test(x.n)?'escurrido':'cocinado'})]:[])),el('span',{className:'qty',textContent:amount})])); text+=`- ${x.n}: ${amount}${ck?(/escurrid/i.test(x.n)?' [peso escurrido]':' [peso cocinado]'):''}\n`; });
+          const yl=plan.yl[x.n]; const raw=yl?Math.round(x.q/yl/5)*5:0; const rawTxt=yl&&raw>0?`≈ ${raw>=1000?`${fmt1(raw/1000)} kg`:`${raw} g`} en crudo`:'';
+          const li=el('li',{className:ticks.has(`${x.n}|${x.u}`)?'done':''},[el('span',{},[document.createTextNode(x.n)].concat(ck?[el('span',{className:'shop-tag',textContent:/escurrid/i.test(x.n)?'escurrido':'cocinado'})]:[]).concat(rawTxt?[el('small',{className:'raw-txt',textContent:` ${rawTxt}`})]:[])),el('span',{className:'qty',textContent:amount})]); li.dataset.k=`${x.n}|${x.u}`; ul.append(li); text+=`- ${x.n}: ${amount}${ck?(/escurrid/i.test(x.n)?' [peso escurrido]':' [peso cocinado]'):''}${rawTxt?` (${rawTxt})`:''}\n`; });
         out.append(el('div',{className:'shop-group'},[el('h4',{textContent:CAT_NAMES[c]}),ul])); });
       if(!acc.size) out.append(el('p',{className:'fine',textContent:'No hay nada que comprar con esos días.'}));
       // 1.28.0: suplementos del plan (dosis por toma).
@@ -506,7 +591,7 @@
     if(two) fields.push(el('label',{className:'field'},[el('span',{textContent:'Días de descanso'}),dIn[1]]));
     fields.push(el('label',{className:'field'},[el('span',{textContent:'Opciones'}),mode]));
     if(free.length) fields.push(el('label',{className:'check'},[freeCb,` Descontar mis comidas libres (${free.map(f=>`${f.n}: ${f.x}/semana en lugar de «${f.r}»`).join(' · ')})`]));
-    box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[copy]));
+    box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[copy, clear]));
     draw();
   }
 

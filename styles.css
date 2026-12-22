@@ -448,3 +448,11 @@ select option{background:var(--surface);color:var(--ink)}
 @media print{.week-overview{display:none!important}}
 
 .mini-btn.done{color:var(--green,#3dffa8);border-color:var(--green,#3dffa8)}
+/* 1.29.0 · Semáforo de cumplimiento, coste de la lista y copiar plan */
+.attn-flag.bad{color:var(--red,#ff4d6d);border-color:currentColor}
+.compl-badge{display:inline-block;font-size:9px;font-weight:800;padding:2px 7px;border-radius:20px;border:1px solid currentColor;margin-left:6px;vertical-align:middle}
+.compl-badge.ok{color:var(--green,#3dffa8)}.compl-badge.mid{color:var(--yellow,#ffd319)}.compl-badge.bad{color:var(--red,#ff4d6d)}
+.shop-cost{background:rgba(255,211,25,.08);border:1px solid rgba(255,211,25,.35);border-radius:9px;padding:10px 12px;margin-bottom:12px;font-size:12px}
+.report-sheet{color:#111}
+.compliance-box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;display:grid;gap:8px;font-size:12px}
+.compliance-box ul{margin:6px 0 0;padding-left:18px}

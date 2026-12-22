@@ -201,3 +201,20 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 .like-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.like-term{display:inline-flex;align-items:center;gap:4px;border:1px solid #ff2fd1;border-radius:20px;padding:5px 6px 5px 12px;background:rgba(255,47,209,.12);font-size:14px}
 .like-x{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:50%;width:24px;height:24px;line-height:22px;padding:0;font-size:15px}
 @media print{#likes{display:none!important}}
+
+/* 1.29.0 · Comidas hechas, cambios de alimento y lista de la compra */
+.done-summary{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--green);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px;color:var(--ink-2)}
+.done-summary strong{color:var(--green)}
+.meal-head h3{margin-right:auto}
+.done-btn{border:1px solid var(--line);background:var(--surface-2);color:var(--ink-2);border-radius:20px;padding:6px 12px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.done-btn.on{background:rgba(61,255,168,.14);border-color:var(--green);color:var(--green)}
+.meal.is-done{border-color:rgba(61,255,168,.45)}
+.swap-btn{border:1px solid var(--line);background:transparent;color:var(--cyan);border-radius:8px;min-width:34px;min-height:34px;margin-left:6px;font-size:16px;cursor:pointer}
+.swap-box{display:block!important;background:var(--surface-2);border:1px dashed var(--cyan);border-radius:10px;padding:10px;margin:6px 0}
+.swap-list{display:grid;gap:6px}
+.swap-opt{display:flex;justify-content:space-between;gap:10px;align-items:baseline;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:9px 10px;cursor:pointer}
+.swap-opt small{color:var(--yellow);white-space:nowrap}
+.swap-tag{color:var(--cyan);font-size:12px}
+.link-btn{border:0;background:none;color:var(--magenta);text-decoration:underline;font-size:12px;cursor:pointer;padding:0}
+.raw-txt{display:block;color:var(--green);font-size:12px}
+@media print{.done-btn,.swap-btn,.swap-box,.done-summary,.link-btn{display:none!important}.swap-tag{color:#333}}
