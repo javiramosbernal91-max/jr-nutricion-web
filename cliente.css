@@ -250,3 +250,9 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 @media (prefers-reduced-motion:reduce){.confetti{animation:none;opacity:0}}
 @media print{#now-next,#my-week{display:none!important}}
 .my-week h3{margin-top:0}
+/* 1.35.1 · Novedades y versión */
+.whatsnew{margin:10px 0;padding:12px 14px;border-radius:12px;border:1px solid var(--yellow,#ffd319);background:rgba(255,211,25,.08)}
+.whatsnew ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px}
+.wn-link{font:inherit;background:none;border:0;color:inherit;text-align:left;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.flash-btn{outline:2px solid var(--yellow,#ffd319);outline-offset:2px}
+.foot .ver{opacity:.6;font-size:12px}

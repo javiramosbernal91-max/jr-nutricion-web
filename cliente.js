@@ -735,10 +735,23 @@
     $('#shop-btn').addEventListener('click',openShop);
   }
 
+  // 1.35.1: versión visible y aviso de novedades (una vez por versión) para que el cliente vea lo nuevo.
+  const APP_V='1.35.1';
+  const NEWS=[['🎯','Reto de la semana','challenge'],['📅','Tu semana','my-week'],['⏰','Ahora toca: la comida que te toca según la hora','now-next'],['🍽','Comer fuera: qué pedir en cada sitio','eatout-btn'],['🛒','Lista de la compra por pasillos del súper','shop-btn']];
+  function renderWhatsNew(){
+    const box=$('#whatsnew'); if(!box) return; const key='jr-cliente-novedades'; if(store.get(key,'')==='1.35'){ box.classList.add('hidden'); return; }
+    box.textContent=''; box.append(el('strong',{textContent:'✨ Novedades en tu plan'}));
+    const ul=el('ul'); NEWS.forEach(([i,t,id])=>{ const target=document.getElementById(id); if(!target||target.classList.contains('hidden')) return;
+      const b=el('button',{type:'button',className:'wn-link',textContent:`${i} ${t}`}); b.addEventListener('click',()=>{ const n=document.getElementById(id); if(n&&!n.classList.contains('hidden')){ n.scrollIntoView({behavior:'smooth',block:'center'}); if(id.endsWith('-btn')) n.classList.add('flash-btn'),setTimeout(()=>n.classList.remove('flash-btn'),1500);} });
+      ul.append(el('li',{},[b])); });
+    const close=el('button',{type:'button',className:'btn',textContent:'Entendido'}); close.addEventListener('click',()=>{ store.set(key,'1.35'); box.classList.add('hidden'); });
+    box.append(ul, close); box.classList.remove('hidden');
+  }
   (async function init(){
     if(window.JR_LOGO_SVG) document.querySelectorAll('[data-logo]').forEach(n=>{ n.innerHTML = window.JR_LOGO_SVG; });
     if(!(await loadPlan())){ document.querySelectorAll('.tab-panel,.tabs').forEach(n=>n.classList.add('hidden')); return; }
     renderHeader(); renderMeals(); renderExtras(); renderMeasureFields(); renderCut(); bind(); bindExtras(); refreshLog();
+    renderWhatsNew(); { const v=$('#app-version'); if(v) v.textContent=`· versión ${APP_V}`; }
     if(window.JRPhotos) JRPhotos.mount($('#photos'),{owner:`me:${plan.c.id}`, toast, shareTitle:`Mi progreso · ${plan.c.n||''}`, note:'Tus fotos se guardan solo en este móvil: nadie las ve salvo que tú las compartas. Con «Compartir» puedes enviárselas a tu entrenador por WhatsApp.'});
   })();
 })();
