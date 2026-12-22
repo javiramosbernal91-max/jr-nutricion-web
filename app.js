@@ -369,6 +369,46 @@ function dislikeHit(client,f){return clientDislikes(client).filter(t=>dislikeMat
 function dislikeCount(term){return state.foods.filter(f=>dislikeMatches(term,f)).length;}
 function excludedSet(client){const s=new Set(manualExcluded(client));const al=clientAllergens(client).length,dl=clientDislikes(client).length;const pt=dietPatternOf(client);
   if(al||dl||pt)state.foods.forEach(f=>{if((al&&allergenHit(client,f).length)||(dl&&dislikeHit(client,f).length)||(pt&&patternHit(pt,f)))s.add(f.id);});return s;}
+/* 1.32.0 · Plantillas por deporte: dejan listo el planificador (semana de entreno/descanso, comidas con pre/post,
+   proteína, grasa y diferencia de kcal del descanso). El ajuste del día de entreno sigue saliendo del objetivo del
+   cliente. Son un punto de partida: el profesional lo revisa. Días: 0 = lunes … 6 = domingo. */
+const SPORT_TEMPLATES={
+  team_match:{label:'⚽ Fútbol / baloncesto · partido el domingo',sports:['team'],train:[1,3,4,5,6],restDelta:10,protein:1.7,fatPct:25,structure:'6',
+    desc:'Entreno martes, jueves y viernes; sábado (víspera) y domingo (partido) como días de entreno para cargar hidratos; lunes y miércoles, descanso o recuperación.',
+    src:'Hidratos 6-8 g/kg la víspera y el día de partido (UEFA, Collins et al., Br J Sports Med 2021); proteína y grasa, ACSM/AND/DC 2016.'},
+  racket:{label:'🎾 Pádel / tenis · 4 días',sports:['racket'],train:[0,2,4,5],restDelta:10,protein:1.6,fatPct:25,structure:'5',
+    desc:'Lunes, miércoles, viernes y sábado de juego o entreno; el resto, descanso.',src:'ACSM/AND/DC 2016: hidratos según el volumen de cada día.'},
+  combat_camp:{label:'🥊 Combate · campamento (6 días)',sports:['boxing','kickboxing','mma','grappling','judo'],train:[0,1,2,3,4,5],restDelta:10,protein:2.0,fatPct:25,structure:'6',
+    desc:'Lunes a sábado con entreno (doble sesión si la hay: usa pre y post); domingo, descanso.',src:'ISSN 2025 (deportes de combate): proteína 1,2-2,0 g/kg o más en la bajada y no bajar de 3-4 g/kg de hidratos; déficit moderado fuera de la semana del combate.'},
+  strength4:{label:'🏋️ Fuerza / hipertrofia · 4 días',sports:['gym','powerlifting'],train:[0,1,3,4],restDelta:5,protein:1.8,fatPct:25,structure:'6',
+    desc:'Lunes, martes, jueves y viernes de pesas; miércoles y fin de semana, descanso.',src:'ISSN 2017 (proteína 1,4-2,0 g/kg) y ACSM/AND/DC 2016.'},
+  physique_cut:{label:'💪 Culturismo / estética · definición (5 días)',sports:['aesthetic','bodybuilding'],train:[0,1,2,3,4],restDelta:5,protein:2.2,fatPct:22,structure:'6',
+    desc:'Lunes a viernes de entreno; fin de semana, descanso. Proteína alta para conservar músculo.',src:'Helms et al. 2014: 2,3-3,1 g/kg de masa magra, grasa 15-30 % de las kcal y pérdida de 0,5-1 % del peso por semana.'},
+  endurance:{label:'🏃 Running / ciclismo · 5 días con tirada larga el domingo',sports:['running','cycling','triathlon'],train:[1,2,3,5,6],restDelta:15,protein:1.6,fatPct:22,structure:'6',
+    desc:'Martes a jueves y fin de semana (tirada larga el domingo); lunes y viernes, descanso.',src:'ACSM/AND/DC 2016: hidratos 5-7 g/kg (≈ 1 h/día) a 6-10 g/kg (1-3 h/día); 30-60 g/h durante sesiones de 1-2,5 h.'},
+  hybrid:{label:'🔥 CrossFit / Hyrox · 5 días',sports:['hybrid'],train:[0,1,2,4,5],restDelta:10,protein:1.8,fatPct:25,structure:'6',
+    desc:'Lunes, martes, miércoles, viernes y sábado; jueves y domingo, descanso.',src:'ACSM/AND/DC 2016 e ISSN 2017.'},
+  health:{label:'❤️ Salud general · un solo plan',sports:['health','other'],week:false,protein:1.4,fatPct:30,structure:'4',
+    desc:'El mismo plan todos los días, con 4 comidas sencillas.',src:'ACSM/AND/DC 2016; prioriza la adherencia.'}
+};
+function sportTemplateFor(client){const sp=client?.sport;return Object.keys(SPORT_TEMPLATES).find(k=>SPORT_TEMPLATES[k].sports.includes(sp))||'';}
+function refreshSportTemplateSelect(){
+  const sel=$('#sport-template');if(!sel)return;const c=getClient($('#planner-client').value);const rec=sportTemplateFor(c);const cur=sel.value;
+  sel.innerHTML=`<option value="">— Elige un deporte para preparar la semana —</option>${Object.entries(SPORT_TEMPLATES).map(([k,t])=>`<option value="${k}">${escapeHtml(t.label)}${k===rec?' ★ su deporte':''}</option>`).join('')}`;sel.value=cur;
+}
+function applySportTemplate(key){
+  const t=SPORT_TEMPLATES[key];if(!t)return;const client=getClient($('#planner-client').value);if(!client){toast('Selecciona primero un cliente.');$('#sport-template').value='';return;}
+  const week=t.week!==false;$('#opt-week').checked=week;
+  document.querySelectorAll('.wk-train').forEach(x=>{x.checked=week&&t.train.includes(Number(x.value));});
+  $('#week-days').classList.toggle('hidden',!week);$('#day-mode').value=week?'train-rest':'single';
+  const adj=Number($('#calorie-adjust').value)||0;$('#rest-adjust').value=String(adj-(t.restDelta||0));
+  $('#protein-factor').value=String(t.protein);$('#fat-mode').value='pct';$('#fat-value').value=String(t.fatPct);$('#fat-value').step='1';$('#fat-unit').textContent='% de las kcal';
+  plannerStructure=presetStructure(t.structure);renderStructureEditor();
+  state.settings.planWeek=week;state.settings.planTrainDays=week?[...t.train]:[];
+  if(!$('#diet-name').value.trim())$('#diet-name').value=`Plan ${t.label.replace(/^\S+\s/,'').split(' · ')[0].toLowerCase()}`;
+  $('#sport-template-note').innerHTML=`${escapeHtml(t.desc)}<br><small>${escapeHtml(t.src)} Ajusta los días a su calendario real antes de generar.</small>`;
+  calculateAndRender();toast('Plantilla aplicada: revisa los días, las comidas y las cifras antes de generar.');
+}
 /* 1.31.0 · Atajos de reparto de macros en el planificador. Solo rellenan proteína y grasa (los hidratos salen de lo que
    queda); se pueden retocar después. Cada uno cita su fuente. */
 const MACRO_PRESETS={
@@ -376,13 +416,23 @@ const MACRO_PRESETS={
   highprot:{label:'Alto en proteína',p:2.2,fat:[0.8,'gkg'],src:'Proteína 2,2 g/kg. ISSN 2017: 1,4-2,0 g/kg en general y 2,3-3,1 g/kg en déficit en personas entrenadas y delgadas para conservar músculo.'},
   lowcarb:{label:'Bajo en hidratos (≈ 26 % kcal)',p:2.0,fat:'lowcarb',src:'Hidratos ≈ 26 % de las kcal: límite de las dietas «bajas en hidratos» (Feinman et al., Nutrition 2015). La grasa sube hasta cuadrar. No es una dieta cetogénica.'},
   med:{label:'Mediterráneo',p:1.6,fat:[35,'pct'],src:'Grasa ≈ 35 % de las kcal, sobre todo aceite de oliva virgen extra, frutos secos y pescado (patrón PREDIMED). Prioriza legumbres, verdura, fruta y cereales integrales.'},
-  endurance:{label:'Alto en hidratos (resistencia)',p:1.6,fat:[20,'pct'],src:'Grasa 20 % de las kcal, el mínimo recomendado; el resto, hidratos para entrenos largos o de alto volumen (ACSM/AND/DC, posición conjunta 2016: grasa 20-35 %; hidratos 6-10 g/kg en resistencia).'}
+  endurance:{label:'Alto en hidratos (resistencia)',p:1.6,fat:[20,'pct'],src:'Grasa 20 % de las kcal, el mínimo recomendado; el resto, hidratos para entrenos largos o de alto volumen (ACSM/AND/DC, posición conjunta 2016: grasa 20-35 %; hidratos 6-10 g/kg en resistencia).'},
+  // 1.32.0
+  keto:{label:'Cetogénica (keto)',p:1.6,carbsG:30,med:true,src:'Hidratos ≈ 30 g/día, dentro de los 20-50 g/día que definen una dieta cetogénica (Feinman et al., Nutrition 2015; ISSN 2017, dietas y composición corporal). La grasa cubre el resto. Revisa el plan: quita o reduce pan, arroz, pasta y fruta si se pasa de hidratos. Puede bajar el rendimiento en esfuerzos intensos.'},
+  highfat:{label:'Alta en grasa (pautada por un médico)',p:1.6,fat:[40,'pct'],med:true,src:'Grasa 40 % de las kcal. Solo si la ha pautado un médico o endocrino (por ejemplo, por un problema hormonal): la app no valora problemas de salud. Prioriza grasas de aceite de oliva, frutos secos, aguacate y pescado azul.'},
+  refeed:{label:'Día de recarga (refeed)',p:1.8,fat:[20,'pct'],adj:0,single:true,src:'Kcal a mantenimiento subiendo sobre todo hidratos (grasa 20 %) para 1-2 días por semana en una definición larga (Helms et al. 2014; Peos et al. 2021, pausas en la dieta). Genéralo como un plan aparte y combínalo con el plan de definición.'},
+  minicut:{label:'Minicut (definición corta)',p:2.4,fat:[0.7,'gkg'],adj:-25,src:'Déficit del 25 % durante un bloque corto de pocas semanas, con proteína alta (ISSN 2017: 2,3-3,1 g/kg en déficit en personas entrenadas) y sin pasar de ≈ 1 % del peso por semana (Helms et al. 2014). Vigila el rendimiento y el hambre.'}
 };
 function applyMacroPreset(key){
   const m=MACRO_PRESETS[key];if(!m)return;const client=getClient($('#planner-client').value);
+  if(m.med&&!confirm(`${m.label}: este tipo de dieta debe estar pautado y seguido por un médico o endocrino si hay algún problema de salud (hormonal, diabetes con medicación, enfermedad renal o hepática, embarazo, antecedentes de trastornos alimentarios…). La app no puede valorarlo.\n\n¿Aplicarlo?`)){$('#macro-preset').value='';return;}
+  if(Number.isFinite(m.adj)){$('#calorie-adjust').value=String(m.adj);if(!$('#opt-week').checked)$('#rest-adjust').value=String(m.adj-10);}
+  if(m.single){$('#opt-week').checked=false;$('#week-days').classList.add('hidden');$('#day-mode').value='single';if(!$('#diet-name').value.trim())$('#diet-name').value='Día de recarga';}
   $('#protein-factor').value=String(m.p);
   let val,mode;
-  if(m.fat==='lowcarb'){if(!client){toast('Selecciona primero un cliente.');return;}const i=plannerInputs();const t=calculateTargets(client,i.adjust,m.p,0.8,'gkg');
+  if(m.carbsG){if(!client){toast('Selecciona primero un cliente.');return;}const i=plannerInputs();const t=calculateTargets(client,i.adjust,m.p,0.8,'gkg');
+    const pPct=(Number(client.weight)*m.p*4)/t.kcal*100;val=Math.max(40,Math.min(85,Math.round(100-pPct-m.carbsG*4/t.kcal*100)));mode='pct';}
+  else if(m.fat==='lowcarb'){if(!client){toast('Selecciona primero un cliente.');return;}const i=plannerInputs();const t=calculateTargets(client,i.adjust,m.p,0.8,'gkg');
     const pPct=(Number(client.weight)*m.p*4)/t.kcal*100;val=Math.max(30,Math.min(65,Math.round(100-26-pPct)));mode='pct';}
   else [val,mode]=m.fat;
   $('#fat-mode').value=mode;$('#fat-mode').dispatchEvent(new Event('change',{bubbles:true}));$('#fat-value').value=String(val);
@@ -711,7 +761,7 @@ function solveMealIngredients(target, slot, optionIndex, excluded=new Set(), war
   for(let k=1;k<=tpl.fixed.length&&fixedPick.food&&fixedPick.food.id===picks.carb.food?.id;k++)fixedPick=pickFood(tpl.fixed,'fruitveg',tag,off.v+optionIndex+k,excluded);
   if(fixedPick.food&&fixedPick.food.id===picks.carb.food?.id)fixedPick={food:null,substitute:false};
   [['proteína',picks.protein],['hidratos',picks.carb],['grasa',picks.fat],['fruta/verdura',fixedPick]].forEach(([label,pick])=>{
-    if(!pick.food&&label!=='fruta/verdura')warnings.push(`${where}: no hay ningún alimento de ${label} disponible tras aplicar las exclusiones; se ha omitido.`);
+    if(!pick.food&&label!=='fruta/verdura'&&!(excluded.lowCarb&&label==='hidratos'))warnings.push(`${where}: no hay ningún alimento de ${label} disponible tras aplicar las exclusiones; se ha omitido.`);
     else if(pick.substitute)warnings.push(`${where}: se ha usado «${pick.food.name}» como sustituto de ${label} por las exclusiones del cliente. Revisa que sea adecuado.`);
   });
   const fixed=fixedPick.food;
@@ -775,6 +825,11 @@ function pickRecipeFor(type,excluded,rng,used,kcalT){
 }
 function makeDiet(client, plan){
   const excluded=excludedSet(client);const warnings=[];
+  // 1.32.0: con hidratos objetivo muy bajos (< 80 g/día, p. ej. cetogénica) se dejan fuera los alimentos y recetas con
+  // más de 10 g de hidratos por 100 g (8 g en fruta y verdura); si no, el generador metería pan, arroz o fruta.
+  const lowCarb=plan.days.some(d=>Number(d.targets?.carbs)>0&&Number(d.targets.carbs)<80);
+  if(lowCarb){excluded.lowCarb=true;state.foods.forEach(f=>{const c=Number(f.c)||0;if(f.category==='fruitveg'?c>8:c>10)excluded.add(f.id);});
+    warnings.push('Plan bajo en hidratos: se han dejado fuera los alimentos con más de 10 g de hidratos por 100 g (pan, arroz, pasta, legumbres, la mayoría de la fruta…). Comprueba el total de hidratos del día y ajústalo a mano si hace falta.');}
   {const pt=dietPatternOf(client);if(pt)warnings.push(`Dieta ${DIET_PATTERNS[pt].toLowerCase()}: se han excluido los alimentos que no encajan.${pt==='vegan'?' Recuerda la suplementación de vitamina B12 y vigila hierro, calcio, yodo, omega-3 y vitamina D (Academy of Nutrition and Dietetics, 2016).':pt==='veg'?' Vigila la vitamina B12, el hierro y el omega-3.':''} Revisa siempre las etiquetas de los productos.`);}
   const seed=Number.isFinite(plan.seed)?plan.seed:Math.floor(Math.random()*2147483647);const rng=mulberry32(seed);const rnd=()=>Math.floor(rng()*997);
   let usedRecipes=new Set();let avoidDishes=plan.avoidDishes||new Set();const avoidRecipes=plan.avoidRecipes||new Set();
@@ -2727,7 +2782,8 @@ function bindEvents(){
   $('#add-food-btn').addEventListener('click',()=>openFoodModal());$('#backup-btn')?.addEventListener('click',exportBackup);
   $('#client-search').addEventListener('input',renderClients);$('#client-sort').addEventListener('change',renderClients);$('#client-filters').addEventListener('click',e=>{const b=e.target.closest('.chip-btn');if(!b)return;clientFilter=b.dataset.filter;renderClients();});const refilterFoods=()=>{foodLimit=50;renderFoods();};$('#food-search').addEventListener('input',refilterFoods);$('#food-category-filter').addEventListener('change',refilterFoods);$('#food-source-filter').addEventListener('change',refilterFoods);$('#foods-more')?.addEventListener('click',()=>{foodLimit+=100;renderFoods();});
   $('#settings-btn').addEventListener('click',()=>openSettingsModal());$('#import-log-btn').addEventListener('click',()=>openImportModal());
-  $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';updatePlannerSummary();});
+  $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';updatePlannerSummary();refreshSportTemplateSelect();});
+  refreshSportTemplateSelect();$('#sport-template')?.addEventListener('change',e=>{if(e.target.value)applySportTemplate(e.target.value);});
   $('#diet-goal').addEventListener('change',()=>{const client=getClient($('#planner-client').value);if(client){$('#diet-goal').dataset.manual='true';$('#calorie-adjust').value=GOALS[$('#diet-goal').value].adjustment;$('#rest-adjust').value=GOALS[$('#diet-goal').value].adjustment-10;calculateAndRender();}});
   ['#calorie-adjust','#protein-factor','#fat-value','#rest-adjust'].forEach(sel=>$(sel).addEventListener('input',calculateAndRender));
   $('#macro-preset')?.addEventListener('change',e=>{if(e.target.value)applyMacroPreset(e.target.value);});

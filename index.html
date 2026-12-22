@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Tipografías sin bloquear: la app se muestra al momento y cambia de letra cuando llegan (si llegan). -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="styles.css?v=1.31.0">
+  <link rel="stylesheet" href="styles.css?v=1.32.0">
 </head>
 <body>
   <noscript>
@@ -49,7 +49,7 @@
 
       <div class="sidebar-bottom">
         <div class="local-status"><span class="status-dot" aria-hidden="true"></span><span>Datos guardados solo en este dispositivo</span></div>
-        <div class="sidebar-version">JR NUTRITION · 1.31.0</div>
+        <div class="sidebar-version">JR NUTRITION · 1.32.0</div>
       </div>
     </aside>
 
@@ -191,6 +191,11 @@
                     <option value="performance">Rendimiento deportivo</option>
                   </select>
                 </label>
+                <label class="field full">
+                  <span>🏅 Plantilla por deporte</span>
+                  <select id="sport-template"><option value="">— Elige un deporte para preparar la semana —</option></select>
+                  <small class="microcopy" id="sport-template-note">Prepara la semana de entreno y descanso, las comidas (con pre y post-entreno), la proteína y la grasa según el deporte. Después puedes cambiar lo que quieras.</small>
+                </label>
                 <label class="field">
                   <span>Tipo de día</span>
                   <select id="day-mode">
@@ -221,7 +226,7 @@
                 </label>
                 <label class="field full">
                   <span>Tipo de dieta (atajo de macros)</span>
-                  <select id="macro-preset"><option value="">— Elige para rellenar proteína y grasa —</option><option value="balanced">Equilibrada</option><option value="highprot">Alta en proteína</option><option value="lowcarb">Baja en hidratos (≈ 26 % kcal)</option><option value="med">Mediterránea</option><option value="endurance">Alta en hidratos (resistencia)</option></select>
+                  <select id="macro-preset"><option value="">— Elige para rellenar proteína y grasa —</option><option value="balanced">Equilibrada</option><option value="highprot">Alta en proteína</option><option value="lowcarb">Baja en hidratos (≈ 26 % kcal)</option><option value="med">Mediterránea</option><option value="endurance">Alta en hidratos (resistencia)</option><option value="keto">Cetogénica (keto) · con supervisión</option><option value="highfat">Alta en grasa · pautada por un médico</option><option value="refeed">Día de recarga (refeed)</option><option value="minicut">Minicut (definición corta)</option></select>
                   <small class="microcopy" id="macro-preset-note">Rellena la proteína y la grasa según el tipo de dieta; los hidratos salen de lo que queda. Lo vegetariano o vegano se elige en la ficha del cliente.</small>
                 </label>
                 <label class="field">
@@ -231,7 +236,7 @@
                 <div class="field">
                   <span>Grasa · <span id="fat-unit">g por kg de peso</span></span>
                   <div class="input-pair">
-                    <input id="fat-value" type="number" min="0.3" max="70" step="0.05" value="0.8" inputmode="decimal" aria-label="Cantidad de grasa">
+                    <input id="fat-value" type="number" min="0.3" max="85" step="0.05" value="0.8" inputmode="decimal" aria-label="Cantidad de grasa">
                     <select id="fat-mode" aria-label="Unidad de la grasa"><option value="gkg">g/kg</option><option value="pct">% kcal</option></select>
                   </div>
                 </div>
@@ -396,15 +401,15 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="base-jr.js?v=1.31.0"></script>
-  <script src="foods-bedca.js?v=1.31.0"></script>
-  <script src="logo.js?v=1.31.0"></script>
-  <script src="progreso.js?v=1.31.0"></script>
-  <script src="fotos.js?v=1.31.0"></script>
-  <script src="guias.js?v=1.31.0"></script>
-  <script src="recetas.js?v=1.31.0"></script>
-  <script src="codec.js?v=1.31.0"></script>
-  <script src="app.js?v=1.31.0"></script>
-  <script src="cloud.js?v=1.31.0"></script>
+  <script src="base-jr.js?v=1.32.0"></script>
+  <script src="foods-bedca.js?v=1.32.0"></script>
+  <script src="logo.js?v=1.32.0"></script>
+  <script src="progreso.js?v=1.32.0"></script>
+  <script src="fotos.js?v=1.32.0"></script>
+  <script src="guias.js?v=1.32.0"></script>
+  <script src="recetas.js?v=1.32.0"></script>
+  <script src="codec.js?v=1.32.0"></script>
+  <script src="app.js?v=1.32.0"></script>
+  <script src="cloud.js?v=1.32.0"></script>
 </body>
 </html>
