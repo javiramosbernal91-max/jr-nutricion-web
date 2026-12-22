@@ -1556,14 +1556,25 @@ function supplementsDocHtml(diet,mode){
    (día 1 la elegida, día 2 la siguiente…), como las va rotando el cliente; también se puede limitar a la elegida.
    counts = {idDelDía: nº de días}. Las recetas se desglosan en ingredientes. */
 const COOKED_RE=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
-function shoppingTotals(diet,counts,rotate=true){
+/* 1.28.0 · Comidas libres: la comida a la que sustituyen se compra menos veces. Se descuentan x veces por cada 7 días
+   de lista, empezando por los últimos días (fin de semana / descanso). Función pura, igual en cliente.js. */
+function shopFreeSkips(days,free){
+  const total=days.reduce((a,d)=>a+d.times,0);const skip=days.map(()=>({}));
+  (free||[]).forEach(fm=>{if(!fm.r||!(fm.x>0))return;let left=Math.round(fm.x*total/7);
+    for(let i=days.length-1;i>=0&&left>0;i--){if(!days[i].meals.includes(fm.r))continue;const cur=skip[i][fm.r]||0;const take=Math.min(left,days[i].times-cur);if(take>0){skip[i][fm.r]=cur+take;left-=take;}}});
+  return skip;
+}
+function shopFreeList(diet){return (diet.freeMeals||[]).map(fm=>({r:diet.days[0]?.meals.find(m=>m.id===fm.replaces)?.name||'',x:Math.min(7,Math.max(1,Math.round(Number(fm.times))||1)),n:fm.name||'Comida libre'})).filter(f=>f.r);}
+function shoppingTotals(diet,counts,rotate=true,useFree=false){
   const totals=new Map();
   const addFood=(f,amount)=>{if(!f||!(amount>0))return;const cur=totals.get(f.id)||{food:f,amount:0};cur.amount+=amount;totals.set(f.id,cur);};
-  diet.days.forEach(day=>{
+  const skips=useFree?shopFreeSkips(diet.days.map(d=>({times:Math.max(0,Math.round(Number(counts[d.id])||0)),meals:d.meals.map(m=>m.name)})),shopFreeList(diet)):[];
+  diet.days.forEach((day,di)=>{
     const times=Math.max(0,Math.round(Number(counts[day.id])||0));
     day.meals.forEach(m=>{const opts=(m.options||[]).filter(o=>o&&(o.ingredients||[]).length);if(!opts.length)return;
       const sel=Math.min(Math.max(Number(m.selected)||0,0),m.options.length-1);const start=Math.max(0,opts.indexOf(m.options[sel]));
-      for(let k=0;k<times;k++){const o=opts[rotate?(start+k)%opts.length:start];
+      const n=Math.max(0,times-((skips[di]||{})[m.name]||0));
+      for(let k=0;k<n;k++){const o=opts[rotate?(start+k)%opts.length:start];
         o.ingredients.forEach(ing=>{const f=foodById(ing.foodId);if(!f)return;
           if(f.recipe){const base=f.recipe.finalWeight||(f.recipe.items||[]).reduce((a,x)=>a+(Number(x.grams)||0),0)||ing.grams;const r=ing.grams/base;(f.recipe.items||[]).forEach(it=>addFood(foodById(it.foodId),it.grams*r));}
           else addFood(f,Number(ing.grams));});}
@@ -1574,27 +1585,36 @@ function shoppingTotals(diet,counts,rotate=true){
 const fmtAmount = (v,unit) => v>=1000?`${fmt1(v/1000)} ${unit==='ml'?'L':'kg'}`:`${fmt(v)} ${unit}`;
 function openShoppingList(diet){
   const wk=!!diet.week;const two=!wk&&diet.days.some(d=>dayKind(d)==='train');
-  const dayInputs=wk?`<div class="field"><span>Semana completa</span><small class="small-muted">Se suman los 7 días del plan (la alternativa elegida de cada comida).</small>${diet.days.map(d=>`<input type="hidden" class="shop-days" data-day="${escapeHtml(d.id)}" value="1">`).join('')}</div>`:two?`<label class="field"><span>Días de entreno</span><input type="number" class="shop-days" data-day="train" min="0" max="14" step="1" value="4" inputmode="numeric"></label>
+  const free=shopFreeList(diet);const sups=(diet.supplements||[]).filter(x=>x.name);
+  // 1.28.0: en la semana completa se elige el nº de semanas (como en la página del cliente); de la 2.ª en adelante rota las alternativas.
+  const dayInputs=wk?`<label class="field"><span>¿Cuántas semanas? (máx. 4)</span><input type="number" id="shop-weeks" min="1" max="4" step="1" value="1" inputmode="numeric"></label>${diet.days.map(d=>`<input type="hidden" class="shop-days" data-day="${escapeHtml(d.id)}" value="1">`).join('')}`:two?`<label class="field"><span>Días de entreno</span><input type="number" class="shop-days" data-day="train" min="0" max="14" step="1" value="4" inputmode="numeric"></label>
       <label class="field"><span>Días de descanso</span><input type="number" class="shop-days" data-day="rest" min="0" max="14" step="1" value="3" inputmode="numeric"></label>`
     :`<label class="field"><span>¿Para cuántos días?</span><input type="number" class="shop-days" data-day="${escapeHtml(diet.days[0]?.id||'all')}" min="1" max="14" step="1" value="7" inputmode="numeric"></label>`;
   const html=`<div class="form-grid three-col shop-controls">${dayInputs}
-      <label class="field"><span>Alternativas</span><select id="shop-mode"><option value="rotate">Ir rotando todas (A, B, C…)</option><option value="selected">Solo la elegida de cada comida</option></select></label></div>
+      <label class="field"><span>Alternativas</span><select id="shop-mode"><option value="rotate">Ir rotando todas (A, B, C…)</option><option value="selected">Solo la elegida de cada comida</option></select></label>
+      ${free.length?`<label class="checkbox-line full"><input type="checkbox" id="shop-free" checked> Descontar las comidas libres (${free.map(f=>`${escapeHtml(f.n)}: ${f.x}/semana en lugar de «${escapeHtml(f.r)}»`).join(' · ')})</label>`:''}</div>
     <div id="shop-list" class="shop-list"></div>
     <p class="small-muted">Toca un producto para tacharlo mientras compras. «Ir rotando» suma un día de cada alternativa por turnos, empezando por la elegida. Las recetas van desglosadas en ingredientes. Las cantidades están en el estado que indica cada alimento: lo marcado como <strong>cocinado</strong> pesa distinto en crudo, así que compra en crudo según el producto. Redondea a envases.</p>
     <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button><button type="button" class="btn btn-primary" id="shop-copy">Copiar lista</button></div>`;
   openModal(`Lista de la compra · ${diet.name}`,html,{wide:true});
   let text='';
   const draw=()=>{
+    if(wk){const w=Math.min(4,Math.max(1,Math.round(Number($('#shop-weeks').value)||1)));document.querySelectorAll('.shop-days').forEach(i=>{i.value=String(w);});}
     const counts={};document.querySelectorAll('.shop-days').forEach(i=>{counts[i.dataset.day]=Math.min(14,Math.max(0,Math.round(Number(i.value)||0)));});
-    const total=Object.values(counts).reduce((a,b)=>a+b,0);const rotate=$('#shop-mode').value==='rotate';
-    const items=shoppingTotals(diet,counts,rotate);const groups=['protein','carb','fat','fruitveg','other'];
+    const total=Object.values(counts).reduce((a,b)=>a+b,0);const rotate=$('#shop-mode').value==='rotate';const useFree=!!$('#shop-free')?.checked;
+    const items=shoppingTotals(diet,counts,rotate,useFree);const groups=['protein','carb','fat','fruitveg','other'];
     text=`Lista de la compra · ${diet.name} · ${total} ${total===1?'día':'días'}${two?` (${counts.train} de entreno y ${counts.rest} de descanso)`:''}\n`;
     const amt=x=>{const ps=portionSpec(x.food);const pt=ps&&(Number(ps[3])||ps[2]>=50)?portionText(x.food,x.amount):'';return `${fmtAmount(x.amount,x.food.unit==='ml'?'ml':'g')}${pt?` (${pt})`:''}`;};
     $('#shop-list').innerHTML=groups.map(g=>{const list=items.filter(x=>(x.food.category||'other')===g).sort((a,b)=>a.food.name.localeCompare(b.food.name,'es'));if(!list.length)return '';
-      text+=`\n${categoryName(g)}\n`+list.map(x=>`- ${foodDisplayName(x.food)}: ${amt(x)}${COOKED_RE.test(x.food.name)?' [peso cocinado]':''}`).join('\n')+'\n';
-      return `<div class="shop-group"><h3>${escapeHtml(categoryName(g))}</h3><ul>${list.map(x=>`<li tabindex="0" role="checkbox" aria-checked="false"><span>${escapeHtml(foodDisplayName(x.food))}${COOKED_RE.test(x.food.name)?' <em class="shop-tag">cocinado</em>':''}</span><strong>${escapeHtml(amt(x))}</strong></li>`).join('')}</ul></div>`;}).join('')||'<p class="small-muted">No hay nada que comprar con esos días.</p>';
+      text+=`\n${categoryName(g)}\n`+list.map(x=>`- ${foodDisplayName(x.food)}: ${amt(x)}${COOKED_RE.test(x.food.name)?(/escurrid/i.test(x.food.name)?' [peso escurrido]':' [peso cocinado]'):''}`).join('\n')+'\n';
+      return `<div class="shop-group"><h3>${escapeHtml(categoryName(g))}</h3><ul>${list.map(x=>`<li tabindex="0" role="checkbox" aria-checked="false"><span>${escapeHtml(foodDisplayName(x.food))}${COOKED_RE.test(x.food.name)?` <em class="shop-tag">${/escurrid/i.test(x.food.name)?'escurrido':'cocinado'}</em>`:''}</span><strong>${escapeHtml(amt(x))}</strong></li>`).join('')}</ul></div>`;}).join('')||'<p class="small-muted">No hay nada que comprar con esos días.</p>';
+    // 1.28.0: suplementos del plan (dosis por toma; no se calcula el envase).
+    if(sups.length){const line=x=>`${x.amount!=null&&x.amount!==''?`${fmt1(Number(x.amount))} ${x.unit||''} por toma`:'según pauta'}${G?.DAYS?.[x.days]?` · ${G.DAYS[x.days]}`:''}`;
+      text+=`\nSuplementos (comprueba lo que te queda)\n`+sups.map(x=>`- ${x.name}: ${line(x)}`).join('\n')+'\n';
+      $('#shop-list').insertAdjacentHTML('beforeend',`<div class="shop-group"><h3>Suplementos <small class="small-muted">(comprueba lo que te queda)</small></h3><ul>${sups.map(x=>`<li tabindex="0" role="checkbox" aria-checked="false"><span>${escapeHtml(x.name)}</span><strong>${escapeHtml(line(x))}</strong></li>`).join('')}</ul></div>`);}
+    if(useFree)text+=`\n(Descontadas las comidas libres: ${free.map(f=>`${f.n} ${f.x}/semana`).join(', ')})\n`;
   };
-  document.querySelectorAll('.shop-days').forEach(i=>i.addEventListener('input',draw));$('#shop-mode').addEventListener('change',draw);
+  document.querySelectorAll('.shop-days').forEach(i=>i.addEventListener('input',draw));$('#shop-mode').addEventListener('change',draw);$('#shop-weeks')?.addEventListener('input',draw);$('#shop-free')?.addEventListener('change',draw);
   const tick=li=>{const on=li.classList.toggle('done');li.setAttribute('aria-checked',String(on));};
   $('#shop-list').addEventListener('click',e=>{const li=e.target.closest('li');if(li)tick(li);});
   $('#shop-list').addEventListener('keydown',e=>{const li=e.target.closest('li');if(li&&(e.key===' '||e.key==='Enter')){e.preventDefault();tick(li);}});
