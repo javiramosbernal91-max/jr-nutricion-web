@@ -551,6 +551,8 @@
     const num=(v)=>{ const i=el('input',{type:'number',min:'0',max:'14',value:String(v)}); i.inputMode='numeric'; return i; };
     const dIn=two?[num(4),num(3)]:wk?[num(1)]:[num(7)];
     const mode=el('select',{},[el('option',{value:'rotate',textContent:'Ir rotando todas las opciones'}),el('option',{value:'sel',textContent:'Solo la opción recomendada'})]);
+    // 1.30.0: ordenar por pasillo del súper (por defecto) o por tipo de alimento; se recuerda en este móvil.
+    const order=el('select',{},[el('option',{value:'aisle',textContent:'Pasillo del súper'}),el('option',{value:'type',textContent:'Tipo de alimento'})]); order.value=store.get('jr-cliente-orden-compra','aisle')==='type'?'type':'aisle';
     const free=(plan.fm||[]).filter(f=>f.r&&plan.days.some(d=>d.m.some(m=>m.n===f.r)));
     const freeCb=el('input',{type:'checkbox',checked:true});
     const out=el('div',{className:'shop-out'}); let text='';
@@ -560,6 +562,11 @@
     const tickKey=`jr-cliente-compra-${plan.c.id}`; const tk=store.get(tickKey,null); const ticks=new Set(tk&&tk.p===plan.p.d+plan.p.n&&Array.isArray(tk.k)?tk.k:[]);
     const saveTicks=()=>store.set(tickKey,{p:plan.p.d+plan.p.n,k:[...ticks]});
     out.addEventListener('click',e=>{ const li=e.target.closest('li[data-k]'); if(!li) return; const on=li.classList.toggle('done'); if(on) ticks.add(li.dataset.k); else ticks.delete(li.dataset.k); saveTicks(); });
+    // 1.30.0: compartir la lista (sin lo ya tachado) por WhatsApp u otra app, por si compra otra persona de casa.
+    const share=el('button',{type:'button',className:'btn btn-primary',textContent:'📤 Compartir lista'});
+    share.addEventListener('click',async()=>{ const pend=text.split('\n').filter(l=>{ const m=/^- (.+?):/.exec(l); if(!m) return true; return ![...ticks].some(k=>k.split('|')[0]===m[1]); }).join('\n').replace(/\n{3,}/g,'\n\n');
+      if(navigator.share){ try{ await navigator.share({title:'Lista de la compra',text:pend}); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+      window.open(`https://wa.me/?text=${encodeURIComponent(pend)}`,'_blank','noopener'); });
     const clear=el('button',{type:'button',className:'btn',textContent:'Desmarcar todo'}); clear.addEventListener('click',()=>{ ticks.clear(); saveTicks(); draw(); });
     const draw=()=>{
       let counts=dIn.map(i=>Math.min(14,Math.max(0,Math.round(Number(i.value)||0)))); if(wk) counts=plan.days.map(()=>Math.min(4,counts[0])); const total=counts.reduce((a,b)=>a+b,0); const rotate=mode.value==='rotate'; const acc=new Map();
@@ -573,12 +580,14 @@
             o.i.forEach(x=>{ const parts=x[5]&&x[5].length?x[5]:[[x[0],x[1],x[2],x[4]||'o',x[6]]];
               parts.forEach(([n,q,u,c,ps])=>{ const key=`${n}|${u}`; const cur=acc.get(key)||{n,u,c:c||'o',q:0,ps}; cur.q+=q; acc.set(key,cur); }); }); } }); });
       out.textContent=''; text=`Lista de la compra · ${plan.p.n} · ${total} ${total===1?'día':'días'}\n`;
-      ['p','c','f','v','o'].forEach(c=>{ const list=[...acc.values()].filter(x=>x.c===c).sort((a,b)=>a.n.localeCompare(b.n,'es')); if(!list.length) return;
-        const ul=el('ul'); text+=`\n${CAT_NAMES[c]}\n`;
+      const aisle=order.value==='aisle'&&typeof window.JR_SHOP_SECTION==='function'; store.set('jr-cliente-orden-compra',order.value);
+      const groups=aisle?window.JR_SHOP_SECTIONS.map((_,i)=>i):['p','c','f','v','o']; const gOf=x=>aisle?window.JR_SHOP_SECTION(x.n,x.c):x.c; const gName=g=>aisle?window.JR_SHOP_SECTIONS[g]:CAT_NAMES[g];
+      groups.forEach(c=>{ const list=[...acc.values()].filter(x=>gOf(x)===c).sort((a,b)=>a.n.localeCompare(b.n,'es')); if(!list.length) return;
+        const ul=el('ul'); text+=`\n${gName(c)}\n`;
         list.forEach(x=>{ const pt=x.ps&&(Number(x.ps[3])||x.ps[2]>=50)?ptext(x.ps, x.q):''; const amount=(x.q>=1000?`${fmt1(x.q/1000)} ${x.u==='ml'?'L':'kg'}`:`${Math.round(x.q)} ${x.u}`)+(pt?` (${pt})`:''); const ck=COOKED.test(x.n);
           const yl=plan.yl[x.n]; const raw=yl?Math.round(x.q/yl/5)*5:0; const rawTxt=yl&&raw>0?`≈ ${raw>=1000?`${fmt1(raw/1000)} kg`:`${raw} g`} en crudo`:'';
           const li=el('li',{className:ticks.has(`${x.n}|${x.u}`)?'done':''},[el('span',{},[document.createTextNode(x.n)].concat(ck?[el('span',{className:'shop-tag',textContent:/escurrid/i.test(x.n)?'escurrido':'cocinado'})]:[]).concat(rawTxt?[el('small',{className:'raw-txt',textContent:` ${rawTxt}`})]:[])),el('span',{className:'qty',textContent:amount})]); li.dataset.k=`${x.n}|${x.u}`; ul.append(li); text+=`- ${x.n}: ${amount}${ck?(/escurrid/i.test(x.n)?' [peso escurrido]':' [peso cocinado]'):''}${rawTxt?` (${rawTxt})`:''}\n`; });
-        out.append(el('div',{className:'shop-group'},[el('h4',{textContent:CAT_NAMES[c]}),ul])); });
+        out.append(el('div',{className:'shop-group'},[el('h4',{textContent:gName(c)}),ul])); });
       if(!acc.size) out.append(el('p',{className:'fine',textContent:'No hay nada que comprar con esos días.'}));
       // 1.28.0: suplementos del plan (dosis por toma).
       if(plan.sp&&plan.sp.length){ const ul=el('ul'); text+='\nSuplementos (comprueba lo que te queda)\n';
@@ -586,12 +595,13 @@
         out.append(el('div',{className:'shop-group'},[el('h4',{textContent:'Suplementos (comprueba lo que te queda)'}),ul])); }
       if(useFree) text+=`\n(Descontadas las comidas libres: ${free.map(f=>`${f.n} ${f.x}/semana`).join(', ')})\n`;
     };
-    dIn.forEach(i=>i.addEventListener('input',draw)); mode.addEventListener('change',draw); freeCb.addEventListener('change',draw);
+    dIn.forEach(i=>i.addEventListener('input',draw)); mode.addEventListener('change',draw); order.addEventListener('change',draw); freeCb.addEventListener('change',draw);
     const fields=[el('label',{className:'field'},[el('span',{textContent:two?'Días de entreno':wk?'¿Cuántas semanas? (máx. 4)':'¿Para cuántos días?'}),dIn[0]])];
     if(two) fields.push(el('label',{className:'field'},[el('span',{textContent:'Días de descanso'}),dIn[1]]));
     fields.push(el('label',{className:'field'},[el('span',{textContent:'Opciones'}),mode]));
+    fields.push(el('label',{className:'field'},[el('span',{textContent:'Ordenar por'}),order]));
     if(free.length) fields.push(el('label',{className:'check'},[freeCb,` Descontar mis comidas libres (${free.map(f=>`${f.n}: ${f.x}/semana en lugar de «${f.r}»`).join(' · ')})`]));
-    box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[copy, clear]));
+    box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[share, copy, clear]));
     draw();
   }
 

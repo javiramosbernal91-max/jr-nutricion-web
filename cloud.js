@@ -154,7 +154,7 @@
     cfg.links[planId]=L;store();
     return `${gid}.${L.lid}.${L.key}`;
   }
-  window.JRCloud={schedule,syncNow,mountSettings,publishPlan,enabled:()=>!!cfg,hasLink:id=>!!(cfg&&cfg.links&&cfg.links[id]),_seal:seal,_open:open};
+  window.JRCloud={schedule,syncNow,mountSettings,publishPlan,enabled:()=>!!cfg,hasLink:id=>!!(cfg&&cfg.links&&cfg.links[id]),lastSync:()=>cfg&&cfg.lastSync||null,_seal:seal,_open:open};
   // Arranque: sincroniza al abrir, al volver a la app y al recuperar conexión; refresca el «hace X min».
   function start(){paint();if(!cfg)return;syncNow();
     document.addEventListener('visibilitychange',()=>{if(!cfg)return;if(document.visibilityState==='visible'){if(!cfg.lastSync||Date.now()-new Date(cfg.lastSync).getTime()>20000)syncNow();}else if(timer){clearTimeout(timer);syncNow();}});

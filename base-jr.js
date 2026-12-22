@@ -99,3 +99,23 @@ window.JRPortionText = function(spec, qty){
   const exact = Math.abs(n - q) < 0.03;
   return `${exact ? '' : '≈ '}${txt} ${q > 1 ? spec[1] : spec[0]}`;
 };
+
+/* 1.30.0 · Lista de la compra por pasillos del supermercado (app y página del cliente). Solo ordena: no cambia cantidades.
+   Se decide por el nombre del alimento; si no encaja en nada, por su categoría. */
+window.JR_SHOP_SECTIONS = ['Carnicería y charcutería','Pescadería','Huevos y lácteos','Frutas y verduras','Pan, arroz, pasta y cereales','Legumbres y tofu','Conservas','Despensa (aceites, frutos secos y otros)','Otros'];
+window.JR_SHOP_SECTION = function(name, cat){
+  const n = String(name||'').toLowerCase();
+  const R = [
+    [6, /\blata\b|conserva|escurrid|al natural|en aceite|\bbote\b|en salmuera/],
+    [2, /huevo|\bclaras?\b|leche|yogur|skyr|queso|reques|cottage|k[eé]fir|\bnata\b|mantequilla|bebida de (soja|avena|almendra|arroz)|batido/],
+    [1, /merluza|bacalao|salm[oó]n|at[uú]n|sardina|caballa|bonito|lenguado|gamba|langostino|mejill|pulpo|calamar|sepia|dorada|lubina|trucha|boquer[oó]n|pescad|marisc|rape|anchoa|abadejo|panga|perca/],
+    [0, /pollo|pavo|ternera|cerdo|\blomo\b|solomillo|cordero|conejo|carne|jam[oó]n|fiambre|chorizo|salchich|hamburgues|pechuga|muslo|bac[o]n|beic[oó]n|\bvaca\b|buey|cecina|lacón/],
+    [5, /lenteja|garbanzo|alubia|jud[ií]as? (blanca|pinta|roja|negra)|guisante|soja texturizada|\btofu\b|tempeh|hummus|seit[aá]n|edamame|\bhaba/],
+    [3, /fruta|verdura|pl[aá]tano|manzana|\bpera\b|naranja|mandarina|fresa|frutos rojos|kiwi|\buva|pi[ñn]a|melocot|mango|sand[ií]a|mel[oó]n|tomate(?! frito)|lechuga|espinaca|br[oó]coli|calabac|zanahoria|pimiento|cebolla|\bajo\b|patata|boniato|batata|berenjena|pepino|champi|seta|aguacate|lim[oó]n|jud[ií]a verde|coliflor|calabaza|acelga|alcachofa|esp[aá]rrago|r[uú]cula|apio|puerro|cereza|ar[aá]ndano|frambuesa|ensalada|r[aá]bano|remolacha|kale|col\b|repollo|lombarda/],
+    [4, /\bpan\b|tortita|tortillas? de (ma[ií]z|trigo)|avena|arroz|pasta|quinoa|cusc[uú]s|s[eé]mola|harina|cereal|copos|biscote|\bpita\b|wrap|bulgur|boulgour|ma[ií]z|gnocchi|noodle|fideo/],
+    [7, /aceite|almendra|\bnuez|nueces|cacahuete|crema de|anacardo|pistacho|avellana|semilla|ch[ií]a|s[eé]samo|\bmiel\b|chocolate|cacao|especia|vinagre|salsa|tomate frito|mostaza|prote[ií]na|suero|caldo|edulcorante|mermelada|az[uú]car|caf[eé]|\bt[eé]\b|creatina|sirope|pasas|d[aá]til|orejones/]
+  ];
+  for (const [i, re] of R) if (re.test(n)) return i;
+  const c = String(cat||'');
+  return ({protein:0, p:0, carb:4, c:4, fat:7, f:7, fruitveg:3, v:3})[c] ?? 8;
+};
