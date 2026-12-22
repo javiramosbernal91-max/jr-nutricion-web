@@ -241,7 +241,7 @@ function seedRecipeLibrary(s){
   const byName=new Map();[...s.foods].sort((a,b)=>rank(a)-rank(b)).forEach(f=>{if(!byName.has(f.name))byName.set(f.name,f);});
   const extra=window.JR_RECIPE_EXTRA_TAGS||{};
   lib.forEach(r=>{
-    const id=`rec-${r.id}`;const flags={quick:!!r.quick||(extra[r.id]||[]).includes('quick'),tupper:!!r.tupper||(extra[r.id]||[]).includes('tupper')};
+    const id=`rec-${r.id}`;const tg=[...(extra[r.id]||[]),...(Array.isArray(r.tags)?r.tags:[])];const flags={quick:!!r.quick||tg.includes('quick'),tupper:!!r.tupper||tg.includes('tupper')};
     const existing=byId.get(id);
     if(existing){if(existing.library&&!existing.edited&&existing.recipe)Object.assign(existing.recipe,flags);return;}
     const items=r.items.map(([n,g])=>{const f=byName.get(n);return f?{foodId:f.id,grams:g}:null;});
@@ -367,11 +367,51 @@ function clientDislikes(client){return Array.isArray(client?.dislikes)?client.di
 function dislikeLabel(term){return DISLIKE_GROUPS[term]?.label||term;}
 function dislikeHit(client,f){return clientDislikes(client).filter(t=>dislikeMatches(t,f));}
 function dislikeCount(term){return state.foods.filter(f=>dislikeMatches(term,f)).length;}
-function excludedSet(client){const s=new Set(manualExcluded(client));const al=clientAllergens(client).length,dl=clientDislikes(client).length;
-  if(al||dl)state.foods.forEach(f=>{if((al&&allergenHit(client,f).length)||(dl&&dislikeHit(client,f).length))s.add(f.id);});return s;}
+function excludedSet(client){const s=new Set(manualExcluded(client));const al=clientAllergens(client).length,dl=clientDislikes(client).length;const pt=dietPatternOf(client);
+  if(al||dl||pt)state.foods.forEach(f=>{if((al&&allergenHit(client,f).length)||(dl&&dislikeHit(client,f).length)||(pt&&patternHit(pt,f)))s.add(f.id);});return s;}
+/* 1.31.0 · Atajos de reparto de macros en el planificador. Solo rellenan proteína y grasa (los hidratos salen de lo que
+   queda); se pueden retocar después. Cada uno cita su fuente. */
+const MACRO_PRESETS={
+  balanced:{label:'Equilibrado',p:1.8,fat:[0.8,'gkg'],src:'Proteína 1,8 g/kg y grasa 0,8 g/kg (valores por defecto de la app; ISSN 2017: 1,4-2,0 g/kg de proteína para personas que entrenan).'},
+  highprot:{label:'Alto en proteína',p:2.2,fat:[0.8,'gkg'],src:'Proteína 2,2 g/kg. ISSN 2017: 1,4-2,0 g/kg en general y 2,3-3,1 g/kg en déficit en personas entrenadas y delgadas para conservar músculo.'},
+  lowcarb:{label:'Bajo en hidratos (≈ 26 % kcal)',p:2.0,fat:'lowcarb',src:'Hidratos ≈ 26 % de las kcal: límite de las dietas «bajas en hidratos» (Feinman et al., Nutrition 2015). La grasa sube hasta cuadrar. No es una dieta cetogénica.'},
+  med:{label:'Mediterráneo',p:1.6,fat:[35,'pct'],src:'Grasa ≈ 35 % de las kcal, sobre todo aceite de oliva virgen extra, frutos secos y pescado (patrón PREDIMED). Prioriza legumbres, verdura, fruta y cereales integrales.'},
+  endurance:{label:'Alto en hidratos (resistencia)',p:1.6,fat:[20,'pct'],src:'Grasa 20 % de las kcal, el mínimo recomendado; el resto, hidratos para entrenos largos o de alto volumen (ACSM/AND/DC, posición conjunta 2016: grasa 20-35 %; hidratos 6-10 g/kg en resistencia).'}
+};
+function applyMacroPreset(key){
+  const m=MACRO_PRESETS[key];if(!m)return;const client=getClient($('#planner-client').value);
+  $('#protein-factor').value=String(m.p);
+  let val,mode;
+  if(m.fat==='lowcarb'){if(!client){toast('Selecciona primero un cliente.');return;}const i=plannerInputs();const t=calculateTargets(client,i.adjust,m.p,0.8,'gkg');
+    const pPct=(Number(client.weight)*m.p*4)/t.kcal*100;val=Math.max(30,Math.min(65,Math.round(100-26-pPct)));mode='pct';}
+  else [val,mode]=m.fat;
+  $('#fat-mode').value=mode;$('#fat-mode').dispatchEvent(new Event('change',{bubbles:true}));$('#fat-value').value=String(val);
+  ['#protein-factor','#fat-value'].forEach(q=>$(q).dispatchEvent(new Event('input',{bubbles:true})));
+  $('#macro-preset-note').textContent=m.src;
+  toast(`Reparto «${m.label}» aplicado. Revisa las cifras antes de generar.`);
+}
+/* 1.31.0 · Tipo de alimentación del cliente: excluye grupos enteros en el generador, los cambios de alimento, las copias
+   de plan y los avisos de conflicto (igual que un alérgeno). Las recetas, por sus ingredientes. Revisa siempre las etiquetas. */
+const DIET_PATTERNS={omni:'Omnívora',pesc:'Pescetariana (sin carne)',veg:'Vegetariana (sin carne ni pescado)',vegan:'Vegana (sin alimentos de origen animal)'};
+const MEAT_RE=/\b(pollo|pavo|ternera|cerdo|lomo|solomillo|cordero|conejo|carnes?|jam[oó]n|fiambre|chorizo|salchich\w*|hamburgues\w*|pechuga|muslo|bacon|beic[oó]n|vaca|buey|cecina|lac[oó]n|panceta|morcilla|sobrasada|salami|mortadela|pat[eé]|h[ií]gado|ri[ñn][oó]n|callos|codillo|chuleta|costilla|pato|oca|perdiz|codorniz|cabrito|avestruz|ciervo|jabal[ií]|caldo de (pollo|carne|ave))\b/i;
+const FISH_RE=/\b(merluza|bacalao|salm[oó]n|at[uú]n|sardinas?|caballa|bonito|lenguado|gambas?|langostinos?|mejill[oó]n\w*|pulpo|calamar\w*|sepia|dorada|lubina|trucha|boquer[oó]n\w*|pescad\w*|marisco\w*|rape|anchoas?|abadejo|panga|perca|emperador|pez espada|surimi|almejas?|berberechos?|navajas?|nécoras?|cangrejo|bogavante|anguilas?|carpa|lucio|mújol|arenque|caviar|huevas)\b/i;
+function dietPatternOf(c){const p=c?.dietPattern;return p&&p!=='omni'&&DIET_PATTERNS[p]?p:'';}
+function animalKinds(f,depth=0){
+  if(!f)return new Set();
+  if(f.recipe&&depth<2){const k=new Set();(f.recipe.items||[]).forEach(it=>animalKinds(foodById(it.foodId),depth+1).forEach(x=>k.add(x)));return k;}
+  const n=`${f.name} ${f.brand||''}`;const g=String(f.group||'');const al=foodAllergens(f);const k=new Set();
+  if(!/^huevo/i.test(f.name)&&(MEAT_RE.test(n)||/^C[áa]rnicos/.test(g)))k.add('meat');
+  if(FISH_RE.test(n)||/^Pescados/.test(g)||al.some(a=>['pescado','crustaceos','moluscos'].includes(a)))k.add('fish');
+  if(al.includes('huevo')||/^Huevos/.test(g))k.add('egg');
+  if((al.includes('leche')&&!/leche de coco|bebida de (soja|avena|almendra|arroz)/i.test(n))||/^L[áa]cteos/.test(g))k.add('dairy');
+  if(/\b(miel|gelatina|jalea real)\b/i.test(n))k.add('other');
+  return k;
+}
+function patternHit(p,f){const k=animalKinds(f);if(!k.size)return false;
+  if(p==='pesc')return k.has('meat');if(p==='veg')return k.has('meat')||k.has('fish');if(p==='vegan')return true;return false;}
 // Solo los marcados a mano (los excluidos por alérgeno se resumen por alérgeno, no uno a uno).
 function excludedNames(client){return manualExcluded(client).map(id=>foodById(id)?.name).filter(Boolean);}
-function excludedLabel(client,f){const h=allergenHit(client,f);const d=h.length?[]:dislikeHit(client,f);return `${f?.name||''}${h.length?` (alérgeno: ${allergenLabels(h).join(', ')})`:''}${d.length?` (no le gusta: ${d.map(dislikeLabel).join(', ')})`:''}`;}
+function excludedLabel(client,f){const h=allergenHit(client,f);const d=h.length?[]:dislikeHit(client,f);const pt=dietPatternOf(client);const ph=!h.length&&!d.length&&pt&&patternHit(pt,f);return `${f?.name||''}${h.length?` (alérgeno: ${allergenLabels(h).join(', ')})`:''}${d.length?` (no le gusta: ${d.map(dislikeLabel).join(', ')})`:''}${ph?` (no encaja en su dieta ${DIET_PATTERNS[pt].split(' ')[0].toLowerCase()})`:''}`;}
 function dietConflicts(diet){
   const excluded=excludedSet(getClient(diet.clientId));const found=[];
   if(!excluded.size)return found;
@@ -735,6 +775,7 @@ function pickRecipeFor(type,excluded,rng,used,kcalT){
 }
 function makeDiet(client, plan){
   const excluded=excludedSet(client);const warnings=[];
+  {const pt=dietPatternOf(client);if(pt)warnings.push(`Dieta ${DIET_PATTERNS[pt].toLowerCase()}: se han excluido los alimentos que no encajan.${pt==='vegan'?' Recuerda la suplementación de vitamina B12 y vigila hierro, calcio, yodo, omega-3 y vitamina D (Academy of Nutrition and Dietetics, 2016).':pt==='veg'?' Vigila la vitamina B12, el hierro y el omega-3.':''} Revisa siempre las etiquetas de los productos.`);}
   const seed=Number.isFinite(plan.seed)?plan.seed:Math.floor(Math.random()*2147483647);const rng=mulberry32(seed);const rnd=()=>Math.floor(rng()*997);
   let usedRecipes=new Set();let avoidDishes=plan.avoidDishes||new Set();const avoidRecipes=plan.avoidRecipes||new Set();
   const baseAvoid=avoidDishes;const recentDays=[];
@@ -1113,6 +1154,7 @@ function clientFormHtml(client={}){
       <div class="exclusion-list">${exclusionChecklistHtml(new Set(manualExcluded(client)),client)}</div>
     </fieldset></details>
     <label class="field"><span>Cambiar el plan cada…</span><select name="planEvery"><option value="0">No avisar</option>${[1,2,3,4,6,8,10].map(n=>`<option value="${n}" ${Number(client.planEvery)===n?'selected':''}>${n} semana${n>1?'s':''}</option>`).join('')}</select></label>
+    <label class="field"><span>Tipo de alimentación</span><select name="dietPattern">${Object.entries(DIET_PATTERNS).map(([k,v])=>`<option value="${k}" ${(client.dietPattern||'omni')===k?'selected':''}>${v}</option>`).join('')}</select><small class="small-muted">El generador, los cambios de alimento y las copias de plan lo respetan. En dieta vegana hay que suplementar vitamina B12 (Academy of Nutrition and Dietetics, 2016).</small></label>
     <label class="field"><span>Fecha de nacimiento (opcional)</span><input name="birthDate" type="date" max="${todayISO()}" value="${escapeHtml(client.birthDate||'')}"><small class="small-muted">Si la pones, la edad se actualiza sola y te aviso de su cumpleaños.</small></label>
     <label class="field"><span>WhatsApp del cliente (opcional)</span><input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="Con prefijo, p. ej. 34600111222" value="${escapeHtml(client.phone||'')}"></label>
     <details class="fold full"${client.sport||client.training||client.preferences||client.notes?' open':''}><summary>Más datos: deporte, entrenamiento, preferencias y notas</summary><div class="modal-form-grid">
@@ -1158,6 +1200,7 @@ function bindExclusionSearch(){
 function openClientModal(id){const client=id?getClient(id):null;openModal(client?'Editar cliente':'Nuevo cliente',clientFormHtml(client||{}));bindExclusionSearch();bindDislikes();$('#client-form').addEventListener('submit',event=>{
   event.preventDefault();const form=new FormData(event.currentTarget);const data=Object.fromEntries(form.entries());
   const obj={id:client?.id||uid(),name:data.name.trim(),sex:data.sex,age:Number(data.age),weight:Number(data.weight),height:Number(data.height),activity:Number(data.activity),goal:data.goal,sport:data.sport||'',volume:data.volume||'moderate',cut:client?.cut,training:data.training.trim(),preferences:data.preferences.trim(),restrictions:data.restrictions.trim(),excludedFoods:form.getAll('excludedFoods'),allergens:form.getAll('allergens').filter(k=>ALLERGENS[k]),dislikes:form.getAll('dislikes').map(t=>String(t).trim().slice(0,40)).filter(t=>t&&(t[0]!=='@'||DISLIKE_GROUPS[t])).filter((t,i,a)=>a.findIndex(u=>u===t||(t[0]!=='@'&&u[0]!=='@'&&sameTerm(u,t)))===i).slice(0,60),notes:data.notes.trim(),phone:String(data.phone||'').replace(/\D/g,'').slice(0,15),planEvery:[1,2,3,4,6,8,10].includes(Number(data.planEvery))?Number(data.planEvery):0,weightHistory:[...(client?.weightHistory||[])],shareToken:client?.shareToken,updatedAt:new Date().toISOString()};
+  obj.dietPattern=DIET_PATTERNS[data.dietPattern]?data.dietPattern:'omni';
   obj.birthDate=/^\d{4}-\d{2}-\d{2}$/.test(String(data.birthDate||''))&&data.birthDate<=todayISO()?data.birthDate:'';
   if(obj.birthDate){const a=ageFrom(obj.birthDate);if(a>=10&&a<=100)obj.age=a;}
   if(!obj.name||!Number.isFinite(obj.weight)||!Number.isFinite(obj.height)){toast('Revisa los campos obligatorios.');return;}
@@ -1352,7 +1395,7 @@ function generateDiet(){
     macro:{adjust:Number(i.adjust),rest:i.twoDays?Number(i.rest):null,protein:Number(i.protein),fatValue:days[0].targets.fatValue,fatMode:days[0].targets.fatMode}});
   state.settings.mealStructure=structure.map(x=>({...x}));
   state.diets.push(diet);saveState();currentDiet=diet;editingDietId=diet.id;currentDayId=diet.days[0].id;updatePlannerSummary();renderDietEditor();
-  toast(diet.warnings.length?'Propuesta creada con sustituciones. Revisa los avisos antes de entregarla.':'Propuesta creada. Revisa las equivalencias antes de entregarla.');
+  toast(diet.warnings.some(w=>!/^Dieta /.test(w))?'Propuesta creada con sustituciones. Revisa los avisos antes de entregarla.':'Propuesta creada. Revisa las equivalencias antes de entregarla.');
   $('#diet-editor').scrollIntoView({behavior:'smooth',block:'start'});
 }
 let currentDayId=null;
@@ -2687,6 +2730,7 @@ function bindEvents(){
   $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';updatePlannerSummary();});
   $('#diet-goal').addEventListener('change',()=>{const client=getClient($('#planner-client').value);if(client){$('#diet-goal').dataset.manual='true';$('#calorie-adjust').value=GOALS[$('#diet-goal').value].adjustment;$('#rest-adjust').value=GOALS[$('#diet-goal').value].adjustment-10;calculateAndRender();}});
   ['#calorie-adjust','#protein-factor','#fat-value','#rest-adjust'].forEach(sel=>$(sel).addEventListener('input',calculateAndRender));
+  $('#macro-preset')?.addEventListener('change',e=>{if(e.target.value)applyMacroPreset(e.target.value);});
   $('#fat-mode').addEventListener('change',()=>{$('#fat-value').value=$('#fat-mode').value==='pct'?30:0.8;$('#fat-value').step=$('#fat-mode').value==='pct'?'1':'0.05';calculateAndRender();});
   $('#day-mode').addEventListener('change',calculateAndRender);
   const syncWeekUi=()=>{$('#week-days').classList.toggle('hidden',!$('#opt-week').checked);if($('#opt-week').checked)$('#day-mode').value='train-rest';};
