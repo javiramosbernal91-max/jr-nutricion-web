@@ -107,10 +107,10 @@
       timing:'Antes y/o después de entrenar, o para completar la proteína del día', food:'Proteína de suero en polvo',
       evidence:'Útil para llegar a la proteína diaria (1,2-2,0 g/kg [ACSM 2016]). Tomas de 0,4-0,5 g/kg alrededor del entreno [Helms 2014].',
       caution:'Revisa alérgenos (leche, soja). Cuenta en las macros del día.'},
-    {id:'creatine', name:'Creatina monohidrato', group:'Rendimiento', unit:'g', dose:{type:'fixed',min:3,max:5,per:'día'},
+    {id:'creatine', name:'Creatina monohidrato', group:'Rendimiento', unit:'g', dose:{type:'perkg',min:0.1,max:0.1,per:'día',floor:3},
       extras:[{label:'Carga opcional (5-7 días)',perkg:[0.3,0.3],unit:'g',per:'día',note:'repartida en 4 tomas'}],
       timing:'Cada día, a cualquier hora (con una comida si sienta mejor)',
-      evidence:'Mantenimiento 3-5 g/día (algunos deportistas grandes llegan a 5-10 g/día). Carga opcional: 0,3 g/kg/día (≈5 g cuatro veces al día) durante 5-7 días [ISSN 2017].',
+      evidence:'Por peso: 0,1 g/kg/día, la pauta de muchos estudios con entrenamiento de fuerza [Chilibeck 2017] (90 kg → 9 g). Mantenimiento habitual 3-5 g/día; deportistas grandes, 5-10 g/día [ISSN 2017]. Carga opcional: 0,3 g/kg/día durante 5-7 días [ISSN 2017].',
       caution:'Puede subir algo de peso por retención de agua: tenlo en cuenta en deportes con categoría de peso y en la semana del pesaje.'},
     {id:'caffeine', name:'Cafeína', group:'Rendimiento', unit:'mg', dose:{type:'perkg',min:3,max:6,per:'toma'},
       timing:'≈60 min antes del entreno o la competición', single:200, daily:400,
@@ -229,3 +229,23 @@ window.JR_EATING_OUT = {
     {id:'poke', icon:'🥗', name:'Poke, ensaladas y «healthy»', best:['Bowl con base de arroz o quinoa, proteína (salmón, atún, pollo, tofu) y mucha verdura','Ensaladas con proteína'], limit:['Toppings fritos (cebolla crujiente, tempura) y salsas de mayonesa','Doble de aguacate y frutos secos si tu plan es bajo en grasa'], tip:'«Healthy» no siempre es ligero: vigila salsas y toppings.'}
   ]
 };
+
+/* 1.34.0 · Retos semanales para el cliente. Hábitos sencillos; las cifras llevan su fuente. Se supera con 5 de 7 días.
+   Si el profesional no elige uno, la página del cliente rota la lista: un reto distinto cada semana (lunes a domingo). */
+window.JR_CHALLENGES = [
+  {id:'water', icon:'💧', title:'Agua en cada comida', how:'Bebe al menos un vaso de agua con cada comida y lleva una botella contigo durante el día.'},
+  {id:'fruitveg', icon:'🥦', title:'5 raciones de fruta y verdura', how:'Llega a unos 400 g al día entre fruta y verdura (unas 5 raciones), como recomienda la OMS.', src:'OMS, alimentación sana'},
+  {id:'sleep', icon:'😴', title:'Dormir 7 horas o más', how:'Acuéstate a una hora que te deje dormir 7 horas o más; los adultos necesitan al menos 7 h por noche.', src:'AASM y SRS, 2015'},
+  {id:'walk', icon:'🚶', title:'Caminar 30 minutos', how:'Suma 30 minutos de paseo a buen ritmo (puedes partirlo en ratos de 10). La OMS recomienda 150-300 minutos de actividad moderada a la semana.', src:'OMS, 2020'},
+  {id:'nosugar', icon:'🥤', title:'Cero bebidas azucaradas', how:'Nada de refrescos, zumos envasados ni bebidas energéticas con azúcar. Agua, agua con gas, café, infusiones o refrescos sin azúcar.'},
+  {id:'protein', icon:'🍗', title:'Proteína en cada comida', how:'Que cada comida del día lleve su fuente de proteína: huevo, lácteo, carne, pescado, legumbre o tofu, como marca tu plan.'},
+  {id:'noscreens', icon:'📵', title:'Comer sin pantallas', how:'Come sin móvil ni tele: con atención, despacio y notando cuándo estás saciado.'},
+  {id:'cook', icon:'👨‍🍳', title:'Cocinar la cena en casa', how:'Prepara tú la cena cada día, siguiendo una de las opciones de tu plan.'},
+  {id:'noalcohol', icon:'🚫', title:'Semana sin alcohol', how:'Ni cerveza, ni vino, ni copas. Mejora el descanso y la recuperación.'},
+  {id:'slow', icon:'🐢', title:'Comer despacio', how:'Suelta los cubiertos entre bocado y bocado y mastica bien. Para cuando estés a gusto, sin terminar el plato por obligación.'},
+  {id:'veg2', icon:'🥗', title:'Verdura en comida y cena', how:'Que la comida y la cena lleven siempre verdura o ensalada.'},
+  {id:'plan', icon:'📋', title:'Plan completo', how:'Haz todas las comidas del plan del día y márcalas como hechas.'}
+];
+window.JR_CHALLENGE_GOAL = 5;
+window.JR_WEEK_KEY = function(d){ const x=new Date(d||new Date()); x.setHours(12,0,0,0); const wd=(x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x.toISOString().slice(0,10); };
+window.JR_CHALLENGE_AUTO = function(weekKey){ const L=window.JR_CHALLENGES; const n=Math.round(new Date(`${weekKey}T12:00:00`).getTime()/(7*864e5)); return L[((n%L.length)+L.length)%L.length]; };

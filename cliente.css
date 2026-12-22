@@ -226,3 +226,12 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 .eo-ok{color:var(--green,#3dffa8);margin:10px 0 2px}.eo-no{color:var(--yellow,#ffd319);margin:10px 0 2px}
 .eo-tip{background:rgba(255,211,25,.08);border-left:3px solid var(--yellow,#ffd319);padding:8px 10px;border-radius:6px}
 @media print{#eatout{display:none!important}}
+/* 1.34.0 · Reto semanal */
+.challenge h3{margin:0 0 4px}
+.rt-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:10px 0 6px}
+.rt-day{font:inherit;font-weight:700;padding:10px 0;border-radius:10px;border:1px solid var(--line,#3a3560);background:transparent;color:inherit;cursor:pointer;min-height:42px}
+.rt-day.today{border-color:var(--cyan,#00e5ff)}
+.rt-day.on{background:rgba(61,255,168,.18);border-color:var(--green,#3dffa8);color:var(--green,#3dffa8)}
+.rt-day:disabled{opacity:.35;cursor:default}
+.rt-status{margin:4px 0 0;font-size:14px}.rt-status.won{color:var(--green,#3dffa8);font-weight:700}
+@media print{#challenge{display:none!important}}

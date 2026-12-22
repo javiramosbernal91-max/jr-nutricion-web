@@ -19,7 +19,7 @@
     get(key, fallback){ try { const v=JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch(e){ return fallback; } },
     set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } }
   };
-  let swKey = null, swaps = [], doneKey = null, done = {};
+  let swKey = null, swaps = [], doneKey = null, done = {}, rtKey = null, retos = {};
   let plan = null, logKey = null, entries = [], offKey = null, offplan = [], likesKey = null, likes = {g:[], sent:true}, toastTimer, activeDay = 0, dayInit = false;
   const CATS = new Set(['p','c','f','v','o','r']);
   const CAT_NAMES = {p:'Proteínas', c:'Hidratos', f:'Grasas', v:'Frutas y verduras', o:'Otros', r:'Recetas'};
@@ -94,7 +94,8 @@
         : (Array.isArray(d.h)?d.h:[]).slice(-200).map(x=>Array.isArray(x)&&/^\d{4}-\d{2}-\d{2}$/.test(String(x[1]))?{i:str(x[0],50), d:String(x[1]), w:num(x[2],30,350), m:(x[3]&&typeof x[3]==='object')?Object.fromEntries(Object.keys(MEASURES).map(k=>[k,num(x[3][k],20,250)]).filter(([,v])=>v!==null)):{}, fromPlan:true}:null).filter(x=>x&&x.i&&(x.w!==null||Object.keys(x.m).length)),
       f:d.f&&typeof d.f==='object'?{l:str(d.f.l,60), s:hhmm(d.f.s), e:hhmm(d.f.e), no:str(d.f.no,200)}:null,
       fm:(Array.isArray(d.fm)?d.fm:[]).slice(0,10).map(x=>({n:str(x?.n,50)||'Comida libre', w:str(x?.w,60), x:Math.min(7,Math.max(1,Math.round(Number(x?.x))||1)), r:str(x?.r,40), no:str(x?.no,200)})),
-      sp:(Array.isArray(d.sp)?d.sp:[]).slice(0,20).map(x=>({n:str(x?.n,90), a:num(x?.a,0,5000), u:str(x?.u,10), t:str(x?.t,140), d:str(x?.d,40), no:str(x?.no,200)})).filter(x=>x.n),
+      sp:(Array.isArray(d.sp)?d.sp:[]).slice(0,20).map(x=>({n:str(x?.n,90), a:num(x?.a,0,5000), u:str(x?.u,10), t:str(x?.t,140), d:str(x?.d,40), no:str(x?.no,200), pk:num(x?.pk,0,50)})).filter(x=>x.n),
+      ch:str(d.ch,20),
       // 1.29.0: alimentos que el entrenador permite como cambio (ya sin los excluidos de la ficha) y rendimiento crudo→cocinado.
       sw:(Array.isArray(d.sw)?d.sw:[]).slice(0,200).map(swapFood).filter(Boolean),
       yl:Object.fromEntries((d.yl&&typeof d.yl==='object'?Object.entries(d.yl):[]).slice(0,200).map(([k,v])=>[str(k,100),num(v,0.2,6)]).filter(([k,v])=>k&&v!==null)),
@@ -140,6 +141,7 @@
     offKey = `jr-cliente-fuera-${plan.c.id}`;
     offplan = (store.get(offKey, []) || []).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.d));
     swKey = `jr-cliente-cambios-${plan.c.id}`; swaps = (store.get(swKey, [])||[]).filter(x=>x&&typeof x.k==='string'&&x.to&&typeof x.to.n==='string');
+    rtKey = `jr-cliente-retos-${plan.c.id}`; { const r=store.get(rtKey, {}); retos = r&&typeof r==='object'&&!Array.isArray(r)?r:{}; }
     doneKey = `jr-cliente-hechas-${plan.c.id}`; const dn = store.get(doneKey, {}); done = dn&&typeof dn==='object'&&!Array.isArray(dn)?dn:{};
     applySwaps();
     likesKey = `jr-cliente-gustos-${plan.c.id}`;
@@ -206,6 +208,28 @@
       const total=plan.days[r.d]?.m.length||0; if(total) out.push([k, Math.min(r.m.length,total), total]); }
     return out;
   }
+  // 1.34.0: reto semanal (lista y rotación en guias.js). El entrenador puede fijar uno (plan.ch) o quitarlos ('none').
+  function currentChallenge(){
+    const L=window.JR_CHALLENGES||[]; if(!L.length||plan.ch==='none') return null;
+    const wk=window.JR_WEEK_KEY(); const fixed=L.find(x=>x.id===plan.ch); return {wk, c: fixed||window.JR_CHALLENGE_AUTO(wk)};
+  }
+  function challengeLog(){
+    return Object.entries(retos).sort(([a],[b])=>a.localeCompare(b)).slice(-6).map(([w,r])=>[w, r.id, (r.d||[]).length]);
+  }
+  function renderChallenge(){
+    const box=$('#challenge'); if(!box) return; box.textContent=''; const cur=currentChallenge();
+    if(!cur){ box.classList.add('hidden'); return; } box.classList.remove('hidden');
+    const {wk,c}=cur; let r=retos[wk]; if(!r||r.id!==c.id){ r={id:c.id,d:[]}; }
+    const goal=window.JR_CHALLENGE_GOAL||5; const n=r.d.length;
+    box.append(el('h3',{textContent:`🎯 Reto de la semana: ${c.icon} ${c.title}`}), el('p',{className:'fine',textContent:c.how+(c.src?` (${c.src})`:'')}));
+    const row=el('div',{className:'rt-days'}); const base=new Date(`${wk}T12:00:00`); const today=todayISO();
+    ['L','M','X','J','V','S','D'].forEach((lab,i)=>{ const d=new Date(base); d.setDate(d.getDate()+i); const k=d.toISOString().slice(0,10); const on=r.d.includes(k); const future=k>today;
+      const b=el('button',{type:'button',className:'rt-day'+(on?' on':'')+(k===today?' today':''),textContent:on?'✓':lab,disabled:future}); b.setAttribute('aria-pressed',String(on)); b.setAttribute('aria-label',`${lab} ${k}${on?' cumplido':''}`);
+      b.addEventListener('click',()=>{ const rr=retos[wk]&&retos[wk].id===c.id?retos[wk]:{id:c.id,d:[]}; rr.d=rr.d.includes(k)?rr.d.filter(x=>x!==k):[...rr.d,k].sort(); retos[wk]=rr;
+        Object.keys(retos).sort().slice(0,-12).forEach(x=>delete retos[x]); if(!store.set(rtKey,retos)) toast('No se ha podido guardar en este navegador.'); renderChallenge(); updateSend(); });
+      row.append(b); });
+    box.append(row, el('p',{className:'rt-status'+(n>=goal?' won':''),textContent: n>=goal?`🏆 ¡Reto superado! ${n} de 7 días.`:`${n} de 7 días · te faltan ${goal-n} para superarlo (${goal} de 7).`}));
+  }
   function renderDoneSummary(){
     const box=$('#done-summary'); if(!box) return; box.textContent='';
     const t=todayISO(); const today=done[t]; const wk=adherence(7); const a=wk.reduce((x,r)=>x+r[1],0), b=wk.reduce((x,r)=>x+r[2],0);
@@ -256,7 +280,7 @@
       day.m.forEach((m,mi)=>block.append(mealCard(m, di, mi)));
       wrap.append(block);
     });
-    renderDoneSummary();
+    renderDoneSummary(); renderChallenge();
     const sw = $('#day-switch');
     if(plan.days.length>1){
       sw.textContent='';
@@ -281,7 +305,7 @@
       const card = el('div',{className:'card supp-card'},[el('h3',{textContent:'💊 Suplementación'})]);
       const ul = el('ul',{className:'supp-list'});
       plan.sp.forEach(x=>{ const li=el('li'); li.append(el('strong',{textContent:x.n}), x.a!==null?el('span',{className:'qty',textContent:` ${fmt1(x.a)} ${x.u}`}):null);
-        const meta=[x.t,x.d].filter(Boolean).join(' · '); if(meta) li.append(el('small',{textContent:meta})); if(x.no) li.append(el('small',{textContent:x.no})); ul.append(li); });
+        const meta=[x.pk?`${fmt1(x.pk)} ${x.u} por kg de peso`:'',x.t,x.d].filter(Boolean).join(' · '); if(meta) li.append(el('small',{textContent:meta})); if(x.no) li.append(el('small',{textContent:x.no})); ul.append(li); });
       card.append(ul, el('p',{className:'fine',textContent:'Pauta de tu entrenador. Usa productos de calidad y, si compites con controles antidopaje, con certificación de terceros. Consulta si tienes alguna condición de salud.'}));
       sb.append(card);
     }
@@ -350,15 +374,16 @@
       x:offplan.map(x=>({i:x.i, d:x.d, m:x.m, f:x.f, k:x.k, e:x.e, a:x.a}))};
     if(likes.g.length) payload.g = likes.g;
     const ad = adherence(35); if(ad.length) payload.ad = ad;
+    const rt = challengeLog(); if(rt.length) payload.rt = rt;
     if(swaps.length) payload.cs = swaps.slice(-40).map(x=>[x.d, x.from, x.fq, x.to.n, x.tq, x.to.u]);
     const code = JRCodec.LOG_PREFIX + await JRCodec.encode(payload);
     const head = `Registro de ${plan.c.n || 'tu cliente'} (${entries.length} medición/es${offplan.length?`, ${offplan.length} comida/s fuera del plan`:''}${likes.g.length?`, ${likes.g.length} alimento/s que no me gustan`:''}) para ${plan.coach.n}.`;
     // Con la dirección de la app del entrenador, el mensaje lleva un enlace que la abre con el registro listo para importar.
     return plan.cfg.au ? `${head}\n👉 Entrenador, toca para importarlo: ${plan.cfg.au}#${code}` : `${head} Pega este mensaje en «Importar registro»:\n${code}`;
   }
-  const hasSomething = () => entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0;
+  const hasSomething = () => entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0 || challengeLog().length>0;
   async function updateSend(){
-    const has = entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0;
+    const has = entries.length>0 || offplan.length>0 || likes.g.length>0 || adherence(35).length>0 || swaps.length>0 || challengeLog().length>0;
     ['#send-whatsapp','#send-share','#send-copy'].forEach(s=>{ $(s).classList.toggle('disabled-link',!has); $(s).setAttribute('aria-disabled',String(!has)); });
     const pending = entries.filter(e=>!e.sent).length + offplan.filter(x=>!x.sent).length + (likes.g.length && !likes.sent ? 1 : 0) + swaps.filter(x=>!x.sent).length + Object.values(done).filter(r=>!r.sent&&r.m.length).length;
     $('#send-status').textContent = !has ? 'Guarda al menos un registro para poder enviarlo.' : (pending ? `Tienes ${pending} registro(s) sin enviar. Se enviarán todos los guardados; tu entrenador no recibirá duplicados.` : 'Todos tus registros están enviados. Puedes reenviarlos si te lo pide tu entrenador.');

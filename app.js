@@ -1289,6 +1289,7 @@ function openTrackingModal(id){
     ${(()=>{const k=complianceOf(client);const ad=adherencePct(client.adherence,7);const sw=(client.swaps||[]).slice(-8).reverse();
       return `<div class="compliance-box"><div><strong>Cumplimiento (14 días)</strong> ${k?`${complianceBadge(client)} <span class="small-muted">${escapeHtml(k.detail)}</span>`:'<span class="small-muted">Sin datos todavía: llegan con los check-ins y las comidas que marca el cliente.</span>'}</div>
         ${ad?`<div class="small-muted">Comidas marcadas como hechas, últimos 7 días: ${ad.pct} % (${ad.days} día(s) con marcas).</div>`:''}
+        ${(()=>{const h=challengeHistory(client).slice(-4).reverse();const g=window.JR_CHALLENGE_GOAL||5;return h.length?`<div class="small-muted">🎯 Retos semanales (${h.filter(r=>r.done>=g).length} de ${h.length} superados): ${h.map(r=>`semana del ${formatDate(r.week)}: ${escapeHtml(r.title)} ${r.done}/7${r.done>=g?' 🏆':''}`).join(' · ')}</div>`:'';})()}
         ${sw.length?`<details><summary>🔄 Cambios de alimento que ha hecho el cliente (${(client.swaps||[]).length})</summary><ul class="small-muted">${sw.map(x=>`<li>${formatDate(x.date)}: ${escapeHtml(x.from)} (${fmt(x.fq)} ${x.u}) → ${escapeHtml(x.to)} (${fmt(x.tq)} ${x.u})</li>`).join('')}</ul></details>`:''}
         <div class="row-actions"><button type="button" class="btn btn-secondary" data-action="monthly-report" data-id="${escapeHtml(client.id)}">📄 Informe mensual (PDF)</button></div></div>`;})()}
     <div class="progress-panel" id="tracking-progress"></div>
@@ -1465,6 +1466,7 @@ function renderDietEditor(){
   const diet=currentDiet||state.diets.find(d=>d.id===editingDietId);
   if(!diet){editor.classList.add('hidden');editor.innerHTML='';return;}
   currentDiet=diet;editor.classList.remove('hidden');
+  if(syncSuppDoses(diet))saveState();
   const client=getClient(diet.clientId);const day=currentDay(diet);currentDayId=day.id;
   const totals=activeTotals(day);const target=day.targets||{};
   const excluded=excludedSet(client);const conflicts=dietConflicts(diet);const warnings=Array.isArray(diet.warnings)?diet.warnings:[];
@@ -1520,7 +1522,7 @@ function planPanelsHtml(diet){
       <label class="field free-notes"><span>Indicaciones para el cliente</span><input data-role="free-field" data-field="notes" data-i="${i}" value="${escapeHtml(fm.notes)}" maxlength="200" placeholder="Ej. Disfrútala sin culpa y vuelve al plan en la siguiente comida."></label>
     </div><div class="free-foot"><span class="small-muted">${imp?`Impacto estimado: ${imp.weekly>0?'+':''}${fmt(imp.weekly)} kcal a la semana (≈ ${imp.daily>0?'+':''}${fmt(imp.daily)} kcal/día de media)${imp.replacedName?`; ya descuenta ${escapeHtml(imp.replacedName)} (${fmt(imp.replacedKcal)} kcal)`:''}. Es una estimación.`:'Sin estimación de kcal.'}</span><button type="button" class="row-action danger" data-action="free-remove" data-i="${i}">Quitar</button></div></div>`;}).join('')}
     <div class="structure-actions"><button type="button" class="mini-btn" data-action="free-add">＋ Añadir comida libre</button></div></details>`;
-  return fasting+free+supplementsPanelHtml(diet);
+  return fasting+free+supplementsPanelHtml(diet)+challengePanelHtml(diet);
 }
 const suppCatalog = id => G?.SUPPLEMENTS.find(x=>x.id===id)||null;
 function suggestDose(cat,client){
@@ -1549,6 +1551,19 @@ const suppApplies = (sp,day) => {const k=dayKind(day);return sp.days==='all'||(s
 function supplementTotals(diet,day){
   return (diet.supplements||[]).filter(sp=>sp.foodId&&Number(sp.amount)>0&&suppApplies(sp,day)).reduce((a,sp)=>{const f=foodById(sp.foodId);if(!f)return a;const m=macroOf(f,sp.amount);a.kcal+=m.kcal;a.p+=m.p;a.c+=m.c;a.f+=m.f;return a;},{kcal:0,p:0,c:0,f:0});
 }
+/* 1.34.0 · Reto semanal del cliente (página del cliente). «Automático» = uno distinto cada semana. */
+function challengePanelHtml(diet){
+  const L=window.JR_CHALLENGES||[];if(!L.length)return '';const v=diet.challenge||'auto';const now=window.JR_CHALLENGE_AUTO?.(window.JR_WEEK_KEY());
+  const client=getClient(diet.clientId);const last=challengeHistory(client).slice(-3).reverse();
+  return `<details class="plan-panel"><summary><span>🎯 Reto semanal</span><small>${v==='none'?'Sin retos':v==='auto'?'Automático':escapeHtml(L.find(x=>x.id===v)?.title||'')}</small></summary>
+    <p class="small-muted">El cliente ve en su página un reto de hábitos para la semana (lunes a domingo) y marca cada día que lo cumple. Se supera con ${window.JR_CHALLENGE_GOAL||5} de 7 días y te llega con su registro. Si eliges uno fijo, reenvía el plan.</p>
+    <label class="field"><span>Reto</span><select data-role="challenge"><option value="auto" ${v==='auto'?'selected':''}>🔄 Automático: uno distinto cada semana${now?` (esta semana: ${escapeHtml(now.title)})`:''}</option>${L.map(x=>`<option value="${x.id}" ${v===x.id?'selected':''}>${x.icon} ${escapeHtml(x.title)}</option>`).join('')}<option value="none" ${v==='none'?'selected':''}>Sin retos</option></select></label>
+    ${last.length?`<p class="small-muted">Últimos retos: ${last.map(r=>`${escapeHtml(r.title)} ${r.done}/7 ${r.done>=(window.JR_CHALLENGE_GOAL||5)?'🏆':''}`).join(' · ')}</p>`:''}</details>`;
+}
+function challengeHistory(client){
+  const L=window.JR_CHALLENGES||[];return Object.entries(client?.challenges||{}).sort(([a],[b])=>a.localeCompare(b)).map(([w,[id,done]])=>({week:w,id,done,title:L.find(x=>x.id===id)?.title||id}));
+}
+function sanitizeChallenges(rt){const out={};const ids=new Set((window.JR_CHALLENGES||[]).map(x=>x.id));(Array.isArray(rt)?rt:[]).slice(0,12).forEach(r=>{if(!Array.isArray(r)||!/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))||!ids.has(String(r[1])))return;const d=Math.round(Number(r[2]));if(d>=0&&d<=7)out[String(r[0])]=[String(r[1]),d];});return out;}
 function supplementsPanelHtml(diet){
   if(!G)return '';
   const client=getClient(diet.clientId)||{};const list=diet.supplements||[];
@@ -1558,10 +1573,12 @@ function supplementsPanelHtml(diet){
       return `<div class="supp"><div class="supp-grid">
         <label class="field"><span>Suplemento</span><input data-role="supp-field" data-field="name" data-i="${i}" value="${escapeHtml(sp.name)}" maxlength="90"></label>
         <label class="field"><span>Cantidad</span><div class="input-pair"><input type="number" min="0" max="5000" step="0.1" data-role="supp-field" data-field="amount" data-i="${i}" value="${sp.amount??''}" aria-label="Cantidad"><input class="unit-input" data-role="supp-field" data-field="unit" data-i="${i}" value="${escapeHtml(sp.unit||'')}" maxlength="10" aria-label="Unidad"></div></label>
+        <label class="field"><span>Por kg de peso</span><div class="input-pair"><input type="number" min="0" max="50" step="0.001" data-role="supp-field" data-field="perKg" data-i="${i}" value="${sp.perKg??''}" placeholder="—" aria-label="Cantidad por kg de peso"><span class="unit-input">${escapeHtml(sp.unit||'')}/kg</span></div></label>
         <label class="field"><span>Cuándo</span><input data-role="supp-field" data-field="timing" data-i="${i}" value="${escapeHtml(sp.timing||'')}" maxlength="140"></label>
         <label class="field"><span>Días</span><select data-role="supp-field" data-field="days" data-i="${i}">${Object.entries(G.DAYS).map(([k,v])=>`<option value="${k}" ${k===sp.days?'selected':''}>${v}</option>`).join('')}</select></label>
         <label class="field supp-notes"><span>Indicaciones para el cliente</span><input data-role="supp-field" data-field="notes" data-i="${i}" value="${escapeHtml(sp.notes||'')}" maxlength="200"></label>
       </div>
+      ${Number(sp.perKg)>0?`<div class="supp-perkg">⚖️ ${fmt1(sp.perKg)} ${escapeHtml(sp.unit||'')}/kg × ${client.weight?`${fmt1(client.weight)} kg`:'(sin peso en la ficha)'}${client.weight?` = <strong>${fmt1(sp.amount)} ${escapeHtml(sp.unit||'')}</strong>${suppCatalog(sp.catalogId)?.dose?.floor&&Number(client.weight)*sp.perKg<suppCatalog(sp.catalogId).dose.floor?` (mínimo ${fmt1(suppCatalog(sp.catalogId).dose.floor)} ${escapeHtml(sp.unit||'')})`:''}`:''}. Se recalcula sola cuando cambia su peso.</div>`:''}
       ${cat&&cat.id!=='custom'?`<div class="supp-info">${sug?`<strong>Referencia para ${fmt1(client.weight)} kg:</strong> ${escapeHtml(sug)}<br>`:''}${suggestExtras(cat,client).map(x=>`${escapeHtml(x)}<br>`).join('')}${escapeHtml(cat.evidence)}${cat.caution?`<br><em>${escapeHtml(cat.caution)}</em>`:''}</div>`:''}
       ${warns.map(w=>`<div class="diet-alert danger">${escapeHtml(w)}</div>`).join('')}
       <div class="free-foot"><span class="small-muted">${m?`Aporta ${fmt(m.kcal)} kcal · P ${fmt1(m.p)} g · HC ${fmt1(m.c)} g · G ${fmt1(m.f)} g (se suma en «con suplementos» los días que se toma)`:''}</span><button type="button" class="row-action danger" data-action="supp-remove" data-i="${i}">Quitar</button></div></div>`;}).join('')}
@@ -1570,12 +1587,26 @@ function supplementsPanelHtml(diet){
 function addSupplement(diet,catId){
   const cat=suppCatalog(catId);if(!cat)return;const client=getClient(diet.clientId)||{};const w=Number(client.weight)||0;
   let amount=null;
-  if(cat.dose.type==='perkg'&&w)amount=round(w*cat.dose.min,cat.unit==='mg'?0:1);
+  if(cat.dose.type==='perkg'&&w)amount=round(Math.max(w*cat.dose.min,cat.dose.floor||0),cat.unit==='mg'?0:1);
   if(cat.dose.type==='fixed')amount=cat.dose.min;
   if(cat.id==='caffeine'&&amount>cat.single)amount=cat.single;
   const food=cat.food?foodByName(cat.food):null;
   const days={caffeine:'train','carbs-intra':'train',bicarbonate:'comp',electrolytes:'train',nitrate:'train',hmb:'train'}[cat.id]||'all';
-  diet.supplements.push({id:uid(),catalogId:cat.id,name:cat.id==='custom'?'':cat.name,amount,unit:cat.unit==='g/h'?'g/h':cat.unit,timing:cat.timing,days,notes:'',foodId:food?.id||''});
+  // 1.34.0: dosis por kg (perKg) cuando el catálogo la da por peso; la cafeína no, porque se limita a 200 mg por toma.
+  const perKg=cat.dose.type==='perkg'&&cat.id!=='caffeine'?cat.dose.min:null;
+  diet.supplements.push({id:uid(),catalogId:cat.id,name:cat.id==='custom'?'':cat.name,amount,perKg,unit:cat.unit==='g/h'?'g/h':cat.unit,timing:cat.timing,days,notes:'',foodId:food?.id||''});
+}
+/* 1.34.0 · Suplementos por kg de peso: si tienen perKg, la cantidad = peso actual de la ficha × perKg (con el mínimo
+   del catálogo, p. ej. 3 g de creatina). Se recalcula al abrir el plan, al enviarlo y al exportarlo. */
+function suppDoseFor(sp,client){
+  const pk=Number(sp.perKg),w=Number(client?.weight)||0;if(!(pk>0)||!w)return null;
+  const floor=suppCatalog(sp.catalogId)?.dose?.floor||0;const v=Math.max(w*pk,floor);
+  return sp.unit==='mg'?Math.round(v):Math.round(v*10)/10;
+}
+function syncSuppDoses(diet){
+  const client=getClient(diet?.clientId);let changed=false;
+  (diet?.supplements||[]).forEach(sp=>{const v=suppDoseFor(sp,client);if(v!==null&&v!==sp.amount){sp.amount=v;changed=true;}});
+  return changed;
 }
 /* Buscador de alimentos del editor: una única lista compartida (datalist) en lugar de un desplegable
    con toda la base por ingrediente, que con BEDCA serían decenas de miles de opciones. */
@@ -1653,9 +1684,11 @@ function handleDietEditorChange(event){
   if(role==='fasting-end'){if(toMin(el.value)===null)return;f.end=el.value;const h=FASTING[f.mode]?.h;if(h&&((toMin(f.end)-toMin(f.start)+1440)%1440)!==h*60)f.mode='custom';saveState();renderDietEditor();return;}
   if(role==='fasting-notes'){f.notes=el.value.trim().slice(0,200);saveState();return;}
   if(role==='supp-add'){if(el.value){addSupplement(diet,el.value);saveState();renderDietEditor();}return;}
+  if(role==='challenge'){diet.challenge=el.value;diet.updatedAt=new Date().toISOString();saveState();renderDietEditor();if(el.value!=='auto')toast('Reenvía el plan al cliente para que vea este reto.');return;}
   if(role==='supp-field'){
     const sp=diet.supplements[Number(el.dataset.i)];if(!sp)return;const k=el.dataset.field;
-    if(k==='amount'){const v=el.value===''?null:Number(el.value);if(v!==null&&(!Number.isFinite(v)||v<0||v>5000)){toast('Cantidad entre 0 y 5000.');return;}sp.amount=v;}
+    if(k==='amount'){const v=el.value===''?null:Number(el.value);if(v!==null&&(!Number.isFinite(v)||v<0||v>5000)){toast('Cantidad entre 0 y 5000.');return;}sp.amount=v;if(sp.perKg){sp.perKg=null;toast('Cantidad fija: ya no se calcula por kg de peso.');}}
+    else if(k==='perKg'){const v=el.value===''?null:Number(el.value);if(v!==null&&(!Number.isFinite(v)||v<=0||v>50)){toast('Por kg: entre 0 y 50.');return;}sp.perKg=v;syncSuppDoses(diet);}
     else sp[k]=el.value.trim().slice(0,k==='notes'?200:k==='timing'?140:90);
     saveState();renderDietEditor();return;
   }
@@ -1713,6 +1746,7 @@ function handleDietEditorClick(button){
 }
 
 function supplementsDocHtml(diet,mode){
+  syncSuppDoses(diet);
   const list=(diet.supplements||[]).filter(sp=>sp.name);if(!list.length)return '';const esc=escapeHtml;
   const rows=list.map(sp=>`<tr><td>${esc(sp.name)}</td><td>${sp.amount!=null&&sp.amount!==''?`${fmt1(sp.amount)} ${esc(sp.unit||'')}`:'—'}</td><td>${esc(sp.timing||'')}</td><td>${esc(G?.DAYS[sp.days]||'')}</td><td>${esc(sp.notes||'')}</td></tr>`).join('');
   const table=`<table><thead><tr><th>Suplemento</th><th>Cantidad</th><th>Cuándo</th><th>Días</th><th>Indicaciones</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -1884,6 +1918,7 @@ function shoppingTotals(diet,counts,rotate=true,useFree=false){
 }
 const fmtAmount = (v,unit) => v>=1000?`${fmt1(v/1000)} ${unit==='ml'?'L':'kg'}`:`${fmt(v)} ${unit}`;
 function openShoppingList(diet){
+  syncSuppDoses(diet);
   const wk=!!diet.week;const two=!wk&&diet.days.some(d=>dayKind(d)==='train');
   const free=shopFreeList(diet);const sups=(diet.supplements||[]).filter(x=>x.name);
   // 1.28.0: en la semana completa se elige el nº de semanas (como en la página del cliente); de la 2.ª en adelante rota las alternativas.
@@ -2201,6 +2236,7 @@ function planYields(diet){
   return out;
 }
 function buildPlanPayload(diet,client){
+  syncSuppDoses(diet);
   const s=state.settings;const mx=!!s.showMacrosToClient;
   const item=(foodId,grams)=>{const f=foodById(foodId);return f?[`${f.recipe?'🍳 ':''}${foodDisplayName(f)}${f.recipe?' (receta)':''}`,round(grams,1),f.unit==='ml'?'ml':'g']:null;};
   compactPayload=compactLinks();
@@ -2225,7 +2261,8 @@ function buildPlanPayload(diet,client){
       })}))})),
     f:diet.fasting.mode!=='none'?{l:FASTING[diet.fasting.mode]?.label||'',s:diet.fasting.start,e:diet.fasting.end,no:diet.fasting.notes||''}:null,
     fm:diet.freeMeals.map(fm=>({n:fm.name,w:fm.when||'',x:fm.times||1,r:diet.days[0].meals.find(m=>m.id===fm.replaces)?.name||'',no:fm.notes||''})),
-    sp:(diet.supplements||[]).filter(x=>x.name).map(x=>({n:x.name,a:x.amount??null,u:x.unit||'',t:x.timing||'',d:G?.DAYS[x.days]||'',no:x.notes||''})),
+    sp:(diet.supplements||[]).filter(x=>x.name).map(x=>({n:x.name,a:x.amount??null,u:x.unit||'',t:x.timing||'',d:G?.DAYS[x.days]||'',no:x.notes||'',...(Number(x.perKg)>0?{pk:x.perKg}:{})})),
+    ...(diet.challenge&&diet.challenge!=='auto'?{ch:diet.challenge}:{}),
     // 1.29.0: cambios permitidos al cliente = base JR sin sus excluidos/alérgenos/«no le gusta»; rendimiento crudo→cocinado de lo que usa el plan.
     sw:s.allowSwaps!==false?swapRefs(client):[],
     yl:planYields(diet),
@@ -2315,8 +2352,9 @@ async function parseLogCode(code){
   const have=clientDislikes(client);
   const newDislikes=sanitizeDislikes(data.g).filter(t=>!have.some(u=>u===t||(t[0]!=='@'&&u[0]!=='@'&&sameTerm(u,t))));
   const ad=sanitizeAdherence(data.ad);const haveAd=client.adherence||{};const freshAd=Object.fromEntries(Object.entries(ad).filter(([k,v])=>!haveAd[k]||haveAd[k][0]!==v[0]||haveAd[k][1]!==v[1]));
+  const rt=sanitizeChallenges(data.rt);const haveRt=client.challenges||{};const freshRt=Object.fromEntries(Object.entries(rt).filter(([k,v])=>!haveRt[k]||haveRt[k][0]!==v[0]||haveRt[k][1]!==v[1]));
   const sk=x=>`${x.date}|${x.from}|${x.to}|${x.tq}`;const haveSw=new Set((client.swaps||[]).map(sk));const swaps=sanitizeSwaps(data.cs);const freshSw=swaps.filter(x=>!haveSw.has(sk(x)));
-  return {client,entries,discarded:data.e.length-entries.length,fresh:entries.filter(e=>!known.has(e.id)),offplan,freshX:offplan.filter(x=>!knownX.has(x.id)),newDislikes,senderName:String(data.c.n||'').slice(0,60),ad,freshAd,freshSw};
+  return {client,entries,discarded:data.e.length-entries.length,fresh:entries.filter(e=>!known.has(e.id)),offplan,freshX:offplan.filter(x=>!knownX.has(x.id)),newDislikes,senderName:String(data.c.n||'').slice(0,60),ad,freshAd,freshSw,rt,freshRt};
 }
 /* 1.27.2: cuando todo el mensaje ya estaba importado, decir qué registros son y dónde verlos (antes solo «Nada nuevo»). */
 function alreadyText(r){
@@ -2335,7 +2373,7 @@ async function parseClientLogs(text){
   for(const code of codes){
     try{const r=await parseLogCode(code);const cur=byClient.get(r.client.id);
       if(!cur)byClient.set(r.client.id,r);
-      else{const ids=new Set(cur.fresh.map(e=>e.id));r.fresh.forEach(e=>{if(!ids.has(e.id))cur.fresh.push(e);});const xs=new Set(cur.freshX.map(x=>x.id));r.freshX.forEach(x=>{if(!xs.has(x.id))cur.freshX.push(x);});cur.entries.push(...r.entries);cur.discarded+=r.discarded;r.newDislikes.forEach(t=>{if(!cur.newDislikes.includes(t))cur.newDislikes.push(t);});Object.assign(cur.ad,r.ad);Object.assign(cur.freshAd,r.freshAd);r.freshSw.forEach(x=>{if(!cur.freshSw.some(y=>y.date===x.date&&y.from===x.from&&y.to===x.to))cur.freshSw.push(x);});}
+      else{const ids=new Set(cur.fresh.map(e=>e.id));r.fresh.forEach(e=>{if(!ids.has(e.id))cur.fresh.push(e);});const xs=new Set(cur.freshX.map(x=>x.id));r.freshX.forEach(x=>{if(!xs.has(x.id))cur.freshX.push(x);});cur.entries.push(...r.entries);cur.discarded+=r.discarded;r.newDislikes.forEach(t=>{if(!cur.newDislikes.includes(t))cur.newDislikes.push(t);});Object.assign(cur.ad,r.ad);Object.assign(cur.freshAd,r.freshAd);Object.assign(cur.rt,r.rt||{});Object.assign(cur.freshRt,r.freshRt||{});r.freshSw.forEach(x=>{if(!cur.freshSw.some(y=>y.date===x.date&&y.from===x.from&&y.to===x.to))cur.freshSw.push(x);});}
     }catch(err){errors.push(err.message||'No se pudo leer un código.');}
   }
   return {results:[...byClient.values()],errors};
@@ -2363,15 +2401,15 @@ function openImportModal(prefill=''){
   const renderCheck=async(my,text,box)=>{
     let out;try{out=await parseClientLogs(text);}catch(err){if(my===seq)box.innerHTML=`<div class="diet-alert danger">${escapeHtml(err.message)}</div>`;return;}
     if(my!==seq)return;
-    pending=out.results.filter(r=>r.fresh.length||r.freshX.length||r.newDislikes.length||Object.keys(r.freshAd).length||r.freshSw.length);
+    pending=out.results.filter(r=>r.fresh.length||r.freshX.length||r.newDislikes.length||Object.keys(r.freshAd).length||r.freshSw.length||Object.keys(r.freshRt||{}).length);
     const sign=signed1;
     box.innerHTML=`${out.results.map(r=>{const prev=sortedHistory(r.client).filter(h=>typeof h.weight==='number').at(-1);
       const newW=[...r.fresh].filter(e=>typeof e.weight==='number').sort((a,b)=>`${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).at(-1);
       const q=[...r.fresh].reverse().find(e=>e.checkin)?.checkin;
-      const isNew=r.fresh.length||r.freshX.length||r.newDislikes.length||Object.keys(r.freshAd).length||r.freshSw.length;const ap=adherencePct(r.ad);
+      const isNew=r.fresh.length||r.freshX.length||r.newDislikes.length||Object.keys(r.freshAd).length||r.freshSw.length||Object.keys(r.freshRt||{}).length;const ap=adherencePct(r.ad);
       return `<div class="import-card ${isNew?'':'muted-card'}"><strong>${escapeHtml(r.client.name)}</strong>
         <span>${r.fresh.length?`${r.fresh.length} registro(s) nuevo(s)`:isNew?'Sin pesajes nuevos':alreadyText(r)}${r.freshX.length?` · ${r.freshX.length} comida(s) fuera del plan`:''}${r.discarded?` · ${r.discarded} descartado(s) por datos fuera de rango`:''}</span>
-        ${newW?`<span>⚖️ ${fmt1(newW.weight)} kg${prev?` (${sign(newW.weight-prev.weight)} kg)`:''} · ${formatDate(newW.date)}</span>`:''}${q?`<span>📝 ${escapeHtml(checkinText(q))}</span>`:''}${ap?`<span>✅ Comidas hechas (7 días): <strong>${ap.pct} %</strong> · ${ap.days} día(s) marcados</span>`:''}${r.freshSw.length?`<span>🔄 Cambios de alimento: ${r.freshSw.slice(0,4).map(x=>`${escapeHtml(x.from)} → ${escapeHtml(x.to)} (${fmt(x.tq)} ${x.u})`).join(' · ')}${r.freshSw.length>4?` y ${r.freshSw.length-4} más`:''}</span>`:''}${r.newDislikes.length?`<span class="import-dislikes">🙅 Pide no tener: <strong>${r.newDislikes.map(t=>`${escapeHtml(dislikeLabel(t))} <small>(${dislikeCount(t)} alimentos)</small>`).join(', ')}</strong><br><small>Se añadirá a su ficha «No le gusta» al importar. Su plan actual no cambia: genera uno nuevo para que se apliquen.</small></span>`:''}</div>`;}).join('')}
+        ${newW?`<span>⚖️ ${fmt1(newW.weight)} kg${prev?` (${sign(newW.weight-prev.weight)} kg)`:''} · ${formatDate(newW.date)}</span>`:''}${q?`<span>📝 ${escapeHtml(checkinText(q))}</span>`:''}${ap?`<span>✅ Comidas hechas (7 días): <strong>${ap.pct} %</strong> · ${ap.days} día(s) marcados</span>`:''}${Object.keys(r.freshRt||{}).length?`<span>🎯 Retos: ${Object.entries(r.freshRt).sort(([a],[b])=>a.localeCompare(b)).slice(-3).map(([w,[id,d]])=>`${escapeHtml((window.JR_CHALLENGES||[]).find(x=>x.id===id)?.title||id)} ${d}/7${d>=(window.JR_CHALLENGE_GOAL||5)?' 🏆':''}`).join(' · ')}</span>`:''}${r.freshSw.length?`<span>🔄 Cambios de alimento: ${r.freshSw.slice(0,4).map(x=>`${escapeHtml(x.from)} → ${escapeHtml(x.to)} (${fmt(x.tq)} ${x.u})`).join(' · ')}${r.freshSw.length>4?` y ${r.freshSw.length-4} más`:''}</span>`:''}${r.newDislikes.length?`<span class="import-dislikes">🙅 Pide no tener: <strong>${r.newDislikes.map(t=>`${escapeHtml(dislikeLabel(t))} <small>(${dislikeCount(t)} alimentos)</small>`).join(', ')}</strong><br><small>Se añadirá a su ficha «No le gusta» al importar. Su plan actual no cambia: genera uno nuevo para que se apliquen.</small></span>`:''}</div>`;}).join('')}
       ${out.errors.map(e=>`<div class="diet-alert danger">${escapeHtml(e)}</div>`).join('')}`;
     if(pending.length){const btn=$('#import-confirm');btn.textContent=pending.length>1?`Importar ${pending.length} clientes`:`Importar ${pending[0].client.name}`;btn.classList.remove('hidden');}
   };
@@ -2382,7 +2420,8 @@ function openImportModal(prefill=''){
   $('#import-paste')?.addEventListener('click',async()=>{try{const txt=await navigator.clipboard.readText();if(!txt.trim()){toast('El portapapeles está vacío: copia antes el mensaje del cliente.');return;}$('#import-text').value=txt;check(true);}catch(err){toast('El navegador no deja leer el portapapeles: mantén pulsado el recuadro y elige «Pegar».');$('#import-text').focus();}});
   $('#import-confirm').addEventListener('click',()=>{
     if(!pending.length)return;let n=0,nx=0;
-    pending.forEach(({client,fresh,freshX,newDislikes,freshAd,freshSw})=>{if(!Array.isArray(client.weightHistory))client.weightHistory=[];
+    pending.forEach(({client,fresh,freshX,newDislikes,freshAd,freshSw,freshRt})=>{if(!Array.isArray(client.weightHistory))client.weightHistory=[];
+      if(Object.keys(freshRt||{}).length){const m={...(client.challenges||{}),...freshRt};client.challenges=Object.fromEntries(Object.entries(m).sort(([a],[b])=>a.localeCompare(b)).slice(-26));}
       if(Object.keys(freshAd||{}).length){const m={...(client.adherence||{}),...freshAd};client.adherence=Object.fromEntries(Object.entries(m).sort(([a],[b])=>a.localeCompare(b)).slice(-120));}
       if((freshSw||[]).length)client.swaps=[...(client.swaps||[]),...freshSw].slice(-60);
       if(newDislikes.length)client.dislikes=[...clientDislikes(client),...newDislikes];
