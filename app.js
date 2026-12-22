@@ -59,6 +59,16 @@ const BEDCA_FOODS = (Array.isArray(window.BEDCA_FOODS) ? window.BEDCA_FOODS : []
   id:`bedca-${r[0]}`, name:r[1], category:r[2], kcal:r[3], p:r[4], c:r[5], f:r[6], unit:'g', tags:[],
   source:'BEDCA', sourceId:String(r[0]), edible:r[7], group:r[8], review:r[9]||''
 }));
+/* 1.29.1 · Rendimiento (g cocinados por 100 g en crudo) estimado con pares crudo/cocinado de CIQUAL 2020 (ANSES):
+   carnes = proteína en crudo ÷ proteína cocinada; pasta = materia seca en crudo ÷ materia seca cocinada. Solo donde la
+   fuente describe la misma pieza y la misma cocción; el resto lo pone el profesional. */
+const CIQUAL_YIELDS = {
+  'f-1':[78,'CIQUAL 2020: pollo, filete sin piel crudo (36017) → a la plancha (36018)'],
+  'f-2':[83,'CIQUAL 2020: pavo, escalope crudo (36304) → a la plancha (36306)'],
+  'f-3':[81,'CIQUAL 2020: ternera, cadera cruda (6206) → a la plancha (6207)'],
+  'f-22':[102,'CIQUAL 2020: patata pelada cruda (4008) → hervida (4028)'],
+  'bedca-1072':[285,'CIQUAL 2020: pasta seca al huevo cruda (9821) → hervida (9822)']
+};
 const MEASURES = {waist:'Cintura', hip:'Cadera', chest:'Pecho', arm:'Brazo (relajado)', thigh:'Muslo', calf:'Gemelo'};
 const DEFAULT_SETTINGS = {clientPageUrl:'', coachName:'JR Training Performance', coachPhone:'', measures:['waist','hip','chest','arm','thigh'], showMacrosToClient:false, mealStructure:null, comp:50, reviewDay:'MO', reviewTime:'09:00', trendStep:5, keepTol:0.25, appUrl:'', allowSwaps:true};
 const REVIEW_DAYS = {MO:'Lunes',TU:'Martes',WE:'Miércoles',TH:'Jueves',FR:'Viernes',SA:'Sábado',SU:'Domingo'};
@@ -189,6 +199,9 @@ function normalizeState(s){
   // 1.16.0: alimentos añadidos al final de la base JR (f-43…). Se añaden si faltan y no se borraron a propósito.
   const goneFoods=new Set((Array.isArray(s.deleted)?s.deleted:[]).filter(d=>d&&d.l==='foods').map(d=>d.id));
   DEFAULT_FOODS.forEach(b=>{if(!have.has(b.id)&&!goneFoods.has(b.id)){s.foods.push({...b,tags:[...b.tags]});have.add(b.id);}});
+  // 1.29.1: rendimiento crudo→cocinado estimado con CIQUAL 2020 (ANSES) para los cocinados de la base. Solo si el
+  // profesional no ha puesto el suyo, y una sola vez (si luego lo borra, no vuelve).
+  if(!s.settings.yieldsV1){Object.entries(CIQUAL_YIELDS).forEach(([id,[y,src]])=>{const f=s.foods.find(x=>x.id===id);if(f&&!(f.yieldPer100>0)){f.yieldPer100=y;f.yieldSrc=src;}});s.settings.yieldsV1=true;}
   if(!Array.isArray(s.templates))s.templates=[];
   if(!Array.isArray(s.deleted))s.deleted=[];
   // 1.11.1: la página del cliente pasa de Netlify (subidas en pausa) a Cloudflare, que se actualiza sola con la app.
@@ -857,9 +870,12 @@ function renderDashboard(){
   renderBackupReminder();updateMetrics();renderPendingReviews();renderWeeklySummary();renderClientsChart();
   const wrap=$('#recent-clients');
   if(!state.clients.length){wrap.innerHTML=`<div class="empty-state"><div class="empty-symbol">◎</div><h3>Empieza creando una ficha</h3><p>Cuando registres clientes, aquí verás qué necesita tu atención cada día.</p><button class="btn btn-primary" data-action="new-client">Crear primer cliente</button></div>`;return;}
-  const rows=state.clients.map(c=>({c,st:clientStatus(c)})).filter(r=>r.st.flags.length).sort((a,b)=>b.st.score-a.st.score).slice(0,6);
-  if(!rows.length){wrap.innerHTML='<div class="attn-ok">✔ Todo al día: todos tus clientes tienen plan y pesaje reciente.</div>';return;}
-  wrap.innerHTML=rows.map(({c,st})=>`<article class="attn-row"><div class="avatar">${escapeHtml(initials(c.name))}</div><div class="attn-main"><strong>${escapeHtml(c.name)} ${complianceBadge(c)}</strong><div class="attn-flags">${st.flags.map(f=>`<span class="attn-flag ${f.k}">${escapeHtml(f.t)}</span>`).join('')}</div></div><button class="mini-btn" data-action="${st.flags[0].act}" data-id="${c.id}">${escapeHtml(st.flags[0].btn)}</button></article>`).join('');
+  const all=state.clients.map(c=>({c,st:clientStatus(c)}));
+  const rs=all.filter(r=>r.st.resend);const quick=rs.filter(r=>window.JRCloud?.hasLink?.(latestDiet(r.c).id)).length;
+  const banner=rs.length?`<div class="resend-banner">📨 <strong>${rs.length} cliente(s)</strong> tienen el plan de antes de la versión 1.29: para que les salgan el botón ⇄ (cambiar alimento) y la cantidad en crudo, ${quick?`actualiza su enlace o reenvíaselo.`:'reenvíales el plan con «Reenviar plan».'}${quick?` <button type="button" class="mini-btn" data-action="resend-all">🔄 Actualizar ${quick} enlace(s) corto(s)</button>`:''}${rs.length>quick?`<br><small>${rs.length-quick} con enlace largo: hay que mandárselo de nuevo por WhatsApp (uno a uno).</small>`:''}</div>`:'';
+  const rows=all.filter(r=>r.st.flags.length).sort((a,b)=>b.st.score-a.st.score).slice(0,6);
+  if(!rows.length){wrap.innerHTML=banner+'<div class="attn-ok">✔ Todo al día: todos tus clientes tienen plan y pesaje reciente.</div>';return;}
+  wrap.innerHTML=banner+rows.map(({c,st})=>`<article class="attn-row"><div class="avatar">${escapeHtml(initials(c.name))}</div><div class="attn-main"><strong>${escapeHtml(c.name)} ${complianceBadge(c)}</strong><div class="attn-flags">${st.flags.map(f=>`<span class="attn-flag ${f.k}">${escapeHtml(f.t)}</span>`).join('')}</div></div><button class="mini-btn" data-action="${st.flags[0].act}" data-id="${c.id}">${escapeHtml(st.flags[0].btn)}</button></article>`).join('');
 }
 /* 1.29.0 · Semáforo de cumplimiento (últimos 14 días): media de las comidas que marca el cliente como hechas y del
    «¿cuánto has seguido el plan?» de sus check-ins, restando las comidas fuera del plan a partir de la 3.ª. Orientativo:
@@ -886,8 +902,10 @@ function clientStatus(c){
   else if(days>=14){flags.push({k:'warn',t:`Sin pesar hace ${days} días`,act:'track-client',btn:'Seguimiento'});score+=2+Math.min(days,60)/60;}
   const k=complianceOf(c);
   if(k&&k.level!=='ok'){flags.push({k:k.level==='bad'?'bad':'warn',t:`Cumplimiento ${k.pct} %`,act:'track-client',btn:'Seguimiento'});score+=k.level==='bad'?2.5:1;}
+  const ld=plans?latestDiet(c):null;const resend=!!ld&&(Number(ld.sentV)||0)<PLAN_FEATURES;
+  if(resend){const quick=!!window.JRCloud?.hasLink?.(ld.id);flags.push({k:'info',t:ld.sentAt?'Plan con versión anterior':'Plan sin reenviar',act:'resend-plan',btn:quick?'Actualizar enlace':'Reenviar plan'});score+=0.5;}
   const cut=!!c.phase;
-  return {flags,score,plans,days,cut,noplan:!plans,stale:days===null||days>=14,low:!!k&&k.level==='bad',compliance:k};
+  return {flags,score,plans,days,cut,resend,noplan:!plans,stale:days===null||days>=14,low:!!k&&k.level==='bad',compliance:k};
 }
 let clientFilter='all';
 function renderClients(){
@@ -1196,7 +1214,7 @@ function openFoodModal(id){
     <label class="field"><span>Proteína (g) *</span><input name="p" type="number" min="0" max="100" step="0.1" required value="${food?.p??''}"></label>
     <label class="field"><span>Hidratos (g) *</span><input name="c" type="number" min="0" max="100" step="0.1" required value="${food?.c??''}"></label>
     <label class="field"><span>Grasas (g) *</span><input name="f" type="number" min="0" max="100" step="0.1" required value="${food?.f??''}"></label>
-    <label class="field"><span>Cocinado: 100 g en crudo pesan… (g)</span><input name="yld" type="number" min="20" max="600" step="1" inputmode="numeric" value="${food?.yieldPer100??''}" placeholder="Solo si tienes el dato"></label>
+    <label class="field"><span>Cocinado: 100 g en crudo pesan… (g)</span><input name="yld" type="number" min="20" max="600" step="1" inputmode="numeric" value="${food?.yieldPer100??''}" title="${escapeHtml(food?.yieldSrc||'')}" placeholder="Solo si tienes el dato">${food?.yieldSrc?`<small class="small-muted">Estimado con ${escapeHtml(food.yieldSrc.replace(/^CIQUAL 2020: /,'CIQUAL 2020 (ANSES): '))}. Cámbialo si tu fuente o tu forma de cocinar dan otra cifra.</small>`:''}</label>
     <label class="field"><span>Precio aproximado (€ por ${food?.unit==='ml'?'litro':'kg'}, tal como se compra)</span><input name="price" type="number" min="0" max="500" step="0.01" inputmode="decimal" value="${food?.price??''}" placeholder="Para el coste de la lista"></label>
     <p class="small-muted full">El rendimiento sirve para que la lista de la compra diga cuánto comprar en crudo de los alimentos que el plan pesa cocinados. Pon la cifra de tu fuente (envase o tabla oficial); la app no la inventa. El precio solo lo ves tú.</p>
     <label class="field full"><span>Uso sugerido</span><div class="checkbox-line">${['breakfast','snack','lunch','dinner'].map(t=>`<label><input type="checkbox" name="tags" value="${t}" ${(food?.tags||[]).includes(t)?'checked':''}> ${{breakfast:'Desayuno',snack:'Tentempié',lunch:'Comida',dinner:'Cena'}[t]}</label>`).join(' ')}</div></label>
@@ -1207,7 +1225,7 @@ function openFoodModal(id){
     if((food?.source==='BEDCA'||isBaseFood(food?.id))&&['kcal','p','c','f','unit'].some(k=>String(food[k])!==String(obj[k])))obj.edited=true;
     {const al=fd.getAll('allergens').filter(k=>ALLERGENS[k]);const auto=detectAllergens(`${obj.name} ${obj.brand||''}`);
      if(food?.allergensEdited||al.length!==auto.length||al.some(k=>!auto.includes(k))){obj.allergens=al;obj.allergensEdited=true;}else{delete obj.allergens;delete obj.allergensEdited;}}
-    {const y=Number(data.yld);if(data.yld!==''&&y>=20&&y<=600)obj.yieldPer100=Math.round(y);else delete obj.yieldPer100;
+    {const y=Number(data.yld);if(data.yld!==''&&y>=20&&y<=600)obj.yieldPer100=Math.round(y);else delete obj.yieldPer100;if(obj.yieldPer100!==food?.yieldPer100)delete obj.yieldSrc;
      const pr=Number(String(data.price||'').replace(',','.'));if(data.price!==''&&pr>0&&pr<=500)obj.price=Math.round(pr*100)/100;else delete obj.price;}
     const pg=Number(data.pg);const pu=String(data.pu||'').trim().slice(0,40);
     if(pu&&pg>0)obj.portion=[pu,String(data.pus||'').trim().slice(0,40)||pu,pg,data.pw?1:0];else{delete obj.portion;if(!pu&&!(pg>0)&&(window.JR_PORTIONS||{})[obj.name])obj.portion=['','',0,0];}if(!obj.name||[obj.kcal,obj.p,obj.c,obj.f].some(n=>!Number.isFinite(n)||n<0)){toast('Comprueba los valores nutricionales.');return;}if(food)state.foods=state.foods.map(f=>f.id===food.id?obj:f);else state.foods.push(obj);saveState();closeModal();renderFoods();if(currentDiet)renderDietEditor();toast('Alimento guardado.');});
@@ -2061,6 +2079,7 @@ async function openShareModal(diet){
   if(window.JRCloud?.enabled()){try{short=await JRCloud.publishPlan(code,diet.id);}catch(err){console.warn(err);shortErr=err.message||'';}}
   const link=short?`${state.settings.clientPageUrl}#s=${short}`:`${state.settings.clientPageUrl}#${JRCodec.PLAN_PARAM}=${code}`;
   const preview=`${new URL('cliente.html',location.href).href}#${JRCodec.PLAN_PARAM}=${code}`;
+  diet.sentAt=new Date().toISOString();diet.sentV=PLAN_FEATURES;saveState();renderDashboard();
   const message=`Hola ${firstName(client.name)} 👋 Aquí tienes tu plan «${diet.name}». Desde el mismo enlace puedes apuntar tu peso y medidas y enviármelos.\n(Si al tocarlo no se abre, mantenlo pulsado y elige «Abrir», o cópialo entero en Safari o Chrome.)\n\n${link}`;
   const html=`<p class="small-muted">Enlace del plan <strong>${escapeHtml(diet.name)}</strong> para <strong>${escapeHtml(client.name)}</strong> (${fmt(link.length)} caracteres).</p>
     ${short?'<p class="small-muted">🔗 <strong>Enlace corto</strong>: el plan va cifrado en tu GitHub y la clave solo está en el enlace. Si editas el plan y vuelves a pulsar «Enviar al cliente», el enlace es el mismo y el cliente verá la versión nueva.</p>':(window.JRCloud?.enabled()?`<div class="diet-alert danger">No se pudo crear el enlace corto${shortErr?` (${escapeHtml(shortErr)})`:''}. Te dejo el enlace largo, que funciona igual.</div>`:'<p class="small-muted">Para tener enlaces cortos, activa la sincronización con GitHub en Ajustes.</p>')}
@@ -2302,6 +2321,22 @@ function planHistoryAvoid(clientId,exceptId=null,last=2){
   const dishes=new Set(),recipes=new Set();
   diets.forEach(d=>d.days.forEach(day=>day.meals.forEach(m=>m.options.forEach(o=>{if(o.dish)dishes.add(o.dish);o.ingredients.forEach(i=>{if(foodById(i.foodId)?.recipe)recipes.add(i.foodId);});}))));
   return {avoidDishes:dishes,avoidRecipes:recipes,count:diets.length};
+}
+/* 1.29.1 · Funciones nuevas que viajan en el enlace del plan (2 = cambios de alimento y rendimiento crudo). Si el último
+   plan de un cliente se envió antes, el Panel avisa. Con enlace corto se actualiza sin mandar nada: el cliente ve el
+   plan nuevo en el mismo enlace. */
+const PLAN_FEATURES=2;
+async function resendPlan(id,quiet){
+  const c=getClient(id);const d=c&&latestDiet(c);if(!d)return false;
+  if(!window.JRCloud?.hasLink?.(d.id)){if(!quiet)openShareModal(d);return false;}
+  try{const code=await JRCodec.encode(buildPlanPayload(d,c));await JRCloud.publishPlan(code,d.id);d.sentAt=new Date().toISOString();d.sentV=PLAN_FEATURES;saveState();
+    if(!quiet){toast(`Enlace actualizado: ${firstName(c.name)} verá el plan nuevo al abrir su enlace de siempre.`);renderDashboard();renderClients();}return true;}
+  catch(err){console.warn(err);if(!quiet)toast('No se pudo actualizar el enlace corto. Envíale el plan de nuevo.');return false;}
+}
+async function resendAllQuick(){
+  const ids=state.clients.filter(c=>{const d=latestDiet(c);return d&&(Number(d.sentV)||0)<PLAN_FEATURES&&window.JRCloud?.hasLink?.(d.id);}).map(c=>c.id);
+  let ok=0;for(const id of ids){if(await resendPlan(id,true))ok++;}
+  toast(`${ok} enlace(s) actualizado(s).${ok<ids.length?` ${ids.length-ok} no se pudieron actualizar.`:''}`);renderDashboard();renderClients();
 }
 /* ¿Toca cambiar el plan? Según «Cambiar el plan cada…» de la ficha y la fecha del último plan. */
 function planDue(client){
@@ -2572,6 +2607,8 @@ function bindEvents(){
     else if(action==='remind-all')openRemindAll();
     else if(action==='import-review')openImportModal();
     else if(action==='new-plan')startNewPlan(id);
+    else if(action==='resend-plan')resendPlan(id);
+    else if(action==='resend-all')resendAllQuick();
     else if(action==='phase-edit')openPhaseModal(id);
     else if(action==='phase-end')endPhase(id);
   });

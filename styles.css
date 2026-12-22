@@ -456,3 +456,5 @@ select option{background:var(--surface);color:var(--ink)}
 .report-sheet{color:#111}
 .compliance-box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;display:grid;gap:8px;font-size:12px}
 .compliance-box ul{margin:6px 0 0;padding-left:18px}
+.resend-banner{border:1px solid rgba(0,229,255,.4);background:rgba(0,229,255,.06);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5}
+.resend-banner .mini-btn{margin-left:6px}
