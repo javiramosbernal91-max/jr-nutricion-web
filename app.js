@@ -241,7 +241,7 @@ function seedRecipeLibrary(s){
   const byName=new Map();[...s.foods].sort((a,b)=>rank(a)-rank(b)).forEach(f=>{if(!byName.has(f.name))byName.set(f.name,f);});
   const extra=window.JR_RECIPE_EXTRA_TAGS||{};
   lib.forEach(r=>{
-    const id=`rec-${r.id}`;const tg=[...(extra[r.id]||[]),...(Array.isArray(r.tags)?r.tags:[])];const flags={quick:!!r.quick||tg.includes('quick'),tupper:!!r.tupper||tg.includes('tupper')};
+    const id=`rec-${r.id}`;const tg=[...(extra[r.id]||[]),...(Array.isArray(r.tags)?r.tags:[])];const flags={quick:!!r.quick||tg.includes('quick'),tupper:!!r.tupper||tg.includes('tupper'),season:Array.isArray(r.season)?[...r.season]:[]};
     const existing=byId.get(id);
     if(existing){if(existing.library&&!existing.edited&&existing.recipe)Object.assign(existing.recipe,flags);return;}
     const items=r.items.map(([n,g])=>{const f=byName.get(n);return f?{foodId:f.id,grams:g}:null;});
@@ -811,10 +811,12 @@ function solveMealIngredients(target, slot, optionIndex, excluded=new Set(), war
   return items;
 }
 /* plan = {name, notes, goal, structure:[{name,type,share(%),time}], days:[{id,label,targets}], macro} */
+/* 1.33.0 · De temporada: las recetas con temporada solo entran en el generador en su época (las demás, todo el año). */
+const recipeInSeason=f=>state.settings.seasonalRecipes===false||!(f.recipe?.season||[]).length||f.recipe.season.includes(window.JR_SEASON_NOW?JR_SEASON_NOW():'');
 function recipePool(type,excluded,used,kcalT){
   const mom=MEAL_TO_MOMENT[type]||'main';
   const fits=f=>{if(!(kcalT>0))return true;const rw=rationWeight(f);if(!rw)return true;const r=kcalT/(f.kcal*rw/100);return r>=0.6&&r<=1.8;};
-  return state.foods.filter(f=>f.recipe&&f.kcal>0&&(f.recipe.moments||['main']).includes(mom)&&!excluded.has(f.id)&&!(f.recipe.items||[]).some(it=>excluded.has(it.foodId))&&!used.has(f.id)&&fits(f));
+  return state.foods.filter(f=>f.recipe&&f.kcal>0&&recipeInSeason(f)&&(f.recipe.moments||['main']).includes(mom)&&!excluded.has(f.id)&&!(f.recipe.items||[]).some(it=>excluded.has(it.foodId))&&!used.has(f.id)&&fits(f));
 }
 function pickRecipeFor(type,excluded,rng,used,kcalT){
   const mom=MEAL_TO_MOMENT[type]||'main';
@@ -1398,16 +1400,16 @@ function renderRecipes(){
   const grid=$('#recipes-grid');if(!grid)return;
   const q=$('#recipe-search').value.trim();const diet=$('#recipe-diet').value;
   const moments=window.JR_RECIPE_MOMENTS||{};
-  $('#recipe-moments').innerHTML=[['all','Todas'],...Object.entries(moments),['quick','⚡ Rápidas'],['tupper','🥡 Tupper']].map(([k,l])=>`<button type="button" class="pc-chip ${recipeMoment===k?'active':''}" data-action="recipe-moment" data-id="${k}" aria-pressed="${recipeMoment===k}">${escapeHtml(l)}</button>`).join('');
+  $('#recipe-moments').innerHTML=[['all','Todas'],...Object.entries(moments),['quick','⚡ Rápidas'],['tupper','🥡 Tupper'],['season',`🌱 De temporada (${(window.JR_SEASONS||{})[window.JR_SEASON_NOW?.()]||''})`]].map(([k,l])=>`<button type="button" class="pc-chip ${recipeMoment===k?'active':''}" data-action="recipe-moment" data-id="${k}" aria-pressed="${recipeMoment===k}">${escapeHtml(l)}</button>`).join('');
   const list=state.foods.filter(f=>f.recipe&&textMatches(`${f.name} ${(f.recipe.items||[]).map(i=>foodById(i.foodId)?.name||'').join(' ')}`,q)
-    &&(recipeMoment==='all'||(recipeMoment==='quick'?!!f.recipe.quick:recipeMoment==='tupper'?!!f.recipe.tupper:((f.recipe.moments||[]).includes(recipeMoment)||(!f.recipe.moments&&recipeMoment==='main'))))
+    &&(recipeMoment==='all'||(recipeMoment==='season'?(f.recipe.season||[]).includes(window.JR_SEASON_NOW?.()):recipeMoment==='quick'?!!f.recipe.quick:recipeMoment==='tupper'?!!f.recipe.tupper:((f.recipe.moments||[]).includes(recipeMoment)||(!f.recipe.moments&&recipeMoment==='main'))))
     &&(diet==='all'||(diet==='own'?!f.library:(f.recipe.diet||[]).includes(diet))));
   $('#recipe-count').textContent=`${list.length} receta(s)`;
   grid.innerHTML=list.map(f=>{
     const rw=rationWeight(f)||0;const k=rw/100;const kcal=f.kcal*k;const hp=kcal>0&&f.p*k*4/kcal>=0.3;
     const steps=String(f.recipe.notes||'').split('\n').map(x=>x.trim()).filter(Boolean);
     return `<article class="recipe-card"><div class="recipe-card-top"><h3>${escapeHtml(f.name)}</h3><span class="source-pill recipe">${escapeHtml(foodSourceLabel(f))}</span></div>
-      <div class="recipe-tags">${(f.recipe.moments||[]).map(m=>`<span class="tag-pill">${escapeHtml(moments[m]||m)}</span>`).join('')}${(f.recipe.diet||[]).includes('vegan')?'<span class="tag-pill green">Vegana</span>':(f.recipe.diet||[]).includes('veg')?'<span class="tag-pill green">Vegetariana</span>':''}${hp?'<span class="tag-pill cyan">Alta en proteína</span>':''}${f.recipe.quick?'<span class="tag-pill yellow">⚡ Rápida</span>':''}${f.recipe.tupper?'<span class="tag-pill orange">🥡 Tupper</span>':''}</div>
+      <div class="recipe-tags">${(f.recipe.moments||[]).map(m=>`<span class="tag-pill">${escapeHtml(moments[m]||m)}</span>`).join('')}${(f.recipe.diet||[]).includes('vegan')?'<span class="tag-pill green">Vegana</span>':(f.recipe.diet||[]).includes('veg')?'<span class="tag-pill green">Vegetariana</span>':''}${hp?'<span class="tag-pill cyan">Alta en proteína</span>':''}${(f.recipe.season||[]).length?`<span class="tag-pill ${f.recipe.season.includes(window.JR_SEASON_NOW?.())?'green':''}">🌱 ${f.recipe.season.map(x=>(window.JR_SEASONS||{})[x]||x).join(' · ')}</span>`:''}${f.recipe.quick?'<span class="tag-pill yellow">⚡ Rápida</span>':''}${f.recipe.tupper?'<span class="tag-pill orange">🥡 Tupper</span>':''}</div>
       <div class="recipe-macros"><div><span>Ración</span><strong>${fmt(rw)} g</strong></div><div><span>Kcal</span><strong>${fmt(kcal)}</strong></div><div><span>Prot.</span><strong>${fmt1(f.p*k)} g</strong></div><div><span>HC</span><strong>${fmt1(f.c*k)} g</strong></div><div><span>Grasa</span><strong>${fmt1(f.f*k)} g</strong></div></div>
       <details><summary>Ingredientes y preparación</summary><ul>${(f.recipe.items||[]).map(it=>{const fd=foodById(it.foodId);return `<li>${escapeHtml(fd?foodDisplayName(fd):'Alimento no disponible')}: <strong>${fmt1(it.grams)} ${fd?.unit==='ml'?'ml':'g'}</strong></li>`;}).join('')}</ul>${steps.length?`<div class="recipe-steps">${steps.map(x=>`<p>${escapeHtml(x)}</p>`).join('')}</div>`:''}</details>
       <div class="recipe-actions"><button type="button" class="mini-btn" data-action="edit-food" data-id="${escapeHtml(f.id)}">Editar</button><button type="button" class="mini-btn" data-action="dup-recipe" data-id="${escapeHtml(f.id)}">Duplicar</button>${isBaseFood(f.id)?'':`<button type="button" class="row-action danger" data-action="delete-food" data-id="${escapeHtml(f.id)}">Eliminar</button>`}</div></article>`;
@@ -1466,7 +1468,7 @@ function renderDietEditor(){
   const client=getClient(diet.clientId);const day=currentDay(diet);currentDayId=day.id;
   const totals=activeTotals(day);const target=day.targets||{};
   const excluded=excludedSet(client);const conflicts=dietConflicts(diet);const warnings=Array.isArray(diet.warnings)?diet.warnings:[];
-  editor.innerHTML=`<div class="diet-head"><div><div class="eyebrow">PROPUESTA EDITABLE · ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</div><h2>${escapeHtml(diet.name)}</h2><p>${escapeHtml(client?.name||diet.clientName||'Cliente')} · ${escapeHtml(goalLabel(diet.goal||client?.goal))}${diet.notes?` · ${escapeHtml(diet.notes)}`:''}</p></div><div class="diet-actions"><button type="button" class="btn btn-primary" data-action="share-diet">🔗 Enviar al cliente</button><button type="button" class="btn btn-secondary" data-action="reroll-diet" title="Cambia los alimentos de todo el plan manteniendo objetivos, comidas, ayuno, comidas libres y suplementos">🎲 Nuevas variantes</button><button type="button" class="btn btn-secondary" data-action="print-diet">PDF</button><details class="more-menu"><summary class="btn btn-ghost">⋯ Más</summary><div class="more-list"><button type="button" data-action="shopping-list">🛒 Lista de la compra</button><button type="button" data-action="copy-diet">📋 Copiar a otro cliente</button><button type="button" data-action="save-template">⭐ Guardar como plantilla</button><button type="button" data-action="export-word">↓ Descargar Word</button><button type="button" data-action="save-diet">💾 Guardar cambios</button></div></details></div></div>
+  editor.innerHTML=`<div class="diet-head"><div><div class="eyebrow">PROPUESTA EDITABLE · ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</div><h2>${escapeHtml(diet.name)}</h2><p>${escapeHtml(client?.name||diet.clientName||'Cliente')} · ${escapeHtml(goalLabel(diet.goal||client?.goal))}${diet.notes?` · ${escapeHtml(diet.notes)}`:''}</p></div><div class="diet-actions"><button type="button" class="btn btn-primary" data-action="share-diet">🔗 Enviar al cliente</button><button type="button" class="btn btn-secondary" data-action="reroll-diet" title="Cambia los alimentos de todo el plan manteniendo objetivos, comidas, ayuno, comidas libres y suplementos">🎲 Nuevas variantes</button><button type="button" class="btn btn-secondary" data-action="print-diet">PDF</button><details class="more-menu"><summary class="btn btn-ghost">⋯ Más</summary><div class="more-list"><button type="button" data-action="shopping-list">🛒 Lista de la compra</button><button type="button" data-action="copy-diet">📋 Copiar a otro cliente</button><button type="button" data-action="eatout-guide">🍽 Comer fuera</button><button type="button" data-action="save-template">⭐ Guardar como plantilla</button><button type="button" data-action="export-word">↓ Descargar Word</button><button type="button" data-action="save-diet">💾 Guardar cambios</button></div></details></div></div>
   ${weekOverviewHtml(diet,day)}
   ${diet.days.length>1?`<div class="day-tabs" role="group" aria-label="Tipo de día">${diet.days.map(d=>`<button type="button" class="day-tab ${d.id===day.id?'active':''}" aria-pressed="${d.id===day.id}" data-action="select-day" data-day="${d.id}">${escapeHtml(dayTitle(d))}<small>${fmt(d.targets.kcal)} kcal objetivo</small></button>`).join('')}</div>`:''}
   <div class="diet-summary" id="diet-summary"><div class="summary-chip"><small>Calorías elegidas${diet.days.length>1?` · ${escapeHtml(day.label.replace('Día de ','').toLowerCase())}`:''}</small><strong>${fmt(totals.kcal)} kcal</strong></div><div class="summary-chip"><small>Proteínas</small><strong>${fmt1(totals.p)} g</strong></div><div class="summary-chip"><small>Hidratos</small><strong>${fmt1(totals.c)} g</strong></div><div class="summary-chip"><small>Grasas</small><strong>${fmt1(totals.f)} g</strong></div></div>
@@ -1699,6 +1701,7 @@ function handleDietEditorClick(button){
   if(action==='reroll-diet'){rerollDiet(diet);return;}
   if(action==='shopping-list'){openShoppingList(diet);return;}
   if(action==='copy-diet'){openCopyDiet(diet);return;}
+  if(action==='eatout-guide'){openEatOutModal(getClient(diet.clientId));return;}
   if(action==='save-template'){saveTemplate(diet);return;}
   if(action==='print-diet'){if(confirmConflictsBeforeExport(diet))openPdfDocument(diet);return;}
   if(action==='share-diet'){openShareModal(diet);return;}
@@ -1799,6 +1802,25 @@ function reportHtml(c,from,to,note,photos){
   ${note?`<h2>Valoración de tu entrenador</h2><div class="note">${esc(note)}</div>`:''}
   <p class="muted" style="margin-top:24px">Datos registrados por el cliente y el entrenador. Las mediciones caseras deben interpretarse como tendencia, no como valores exactos. Informe orientativo, no sustituye una valoración clínica.</p>
   </body></html>`;
+}
+/* 1.33.0 · Guía para comer fuera (la misma que ve el cliente en su página, botón «🍽 Comer fuera»). Se puede copiar
+   un apartado para mandarlo por WhatsApp. */
+function eatOutText(id,client){
+  const G=window.JR_EATING_OUT;if(!G)return '';const hi=client?`Hola ${firstName(client.name)} 👋 `:'';
+  if(id==='general')return `${hi}Para comer fuera sin salirte del plan:\n${G.general.map(t=>`• ${t}`).join('\n')}\n\nRaciones con la mano (orientativo):\n${G.hand.map(([a,b])=>`• ${a}: ${b}`).join('\n')}`;
+  const p=G.places.find(x=>x.id===id);if(!p)return '';
+  return `${hi}${p.icon} ${p.name}\n\n✅ Mejor elige:\n${p.best.map(t=>`• ${t}`).join('\n')}\n\n⚠️ Con moderación:\n${p.limit.map(t=>`• ${t}`).join('\n')}\n\n💡 ${p.tip}\n\n(Lo tienes también en tu plan, botón «🍽 Comer fuera».)`;
+}
+function openEatOutModal(client){
+  const G=window.JR_EATING_OUT;if(!G){toast('Guía no disponible.');return;}
+  const html=`<p class="small-muted">La misma guía que ve ${client?escapeHtml(firstName(client.name)):'el cliente'} en su página (botón «🍽 Comer fuera»). Elige un sitio para verlo o copiarlo y mandarlo por WhatsApp.</p>
+    <label class="field"><span>¿Dónde va a comer?</span><select id="eo-place"><option value="general">📋 Consejos generales</option>${G.places.map(p=>`<option value="${p.id}">${p.icon} ${escapeHtml(p.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>Texto</span><textarea id="eo-text" rows="14" readonly></textarea></label>
+    <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cerrar</button><button type="button" class="btn btn-secondary" id="eo-copy">Copiar</button><button type="button" class="btn btn-primary" id="eo-wa">Enviar por WhatsApp</button></div>`;
+  openModal('🍽 Comer fuera',html);
+  const draw=()=>{$('#eo-text').value=eatOutText($('#eo-place').value,client);};$('#eo-place').addEventListener('change',draw);draw();
+  $('#eo-copy').addEventListener('click',()=>copyText($('#eo-text').value,$('#eo-text'),'Texto copiado.'));
+  $('#eo-wa').addEventListener('click',()=>{const phone=String(client?.phone||'').replace(/\D/g,'');window.open(`https://wa.me/${phone}?text=${encodeURIComponent($('#eo-text').value)}`,'_blank','noopener');});
 }
 /* 1.29.0 · Copiar un plan a otro cliente: las cantidades se escalan con la relación entre el gasto estimado
    (Mifflin-St Jeor × actividad) de ambos, manteniendo el mismo ajuste del plan original. Es un punto de partida:
@@ -2115,6 +2137,7 @@ function openSettingsModal(reason){
     <label class="field"><span>Tolerancia de peso estable (% por semana)</span><input name="keepTol" type="number" min="0.1" max="1" step="0.05" value="${escapeHtml(s.keepTol??0.25)}"></label>
     <p class="small-muted full">La sugerencia de kcal compara la tendencia del peso con la referencia del objetivo: pérdida 0,5-1 %/semana [Helms 2014] y ganancia 0,25-0,5 %/semana [Iraki 2019]. El paso y la tolerancia de mantenimiento son criterio tuyo. Nunca se aplica sola: tú la revisas y generas el plan.</p>
     <label class="checkbox-line full"><input type="checkbox" name="showMacrosToClient" ${s.showMacrosToClient?'checked':''}> Mostrar al cliente las kcal y macros de cada alternativa</label>
+    <label class="checkbox-line full"><input type="checkbox" name="seasonalRecipes" ${s.seasonalRecipes!==false?'checked':''}> En el generador, usar las recetas de temporada solo en su época (invierno, primavera, verano u otoño). Las recetas sin temporada entran siempre.</label>
     <label class="checkbox-line full"><input type="checkbox" name="allowSwaps" ${s.allowSwaps!==false?'checked':''}> Dejar que el cliente cambie un alimento por otro equivalente (⇄) de la base JR, sin sus excluidos, alérgenos ni «no le gusta». Verás los cambios al importar su registro.</label>
     </div></details>
   </div><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button type="submit" class="btn btn-primary">Guardar ajustes</button></div></form>
@@ -2138,7 +2161,7 @@ function openSettingsModal(reason){
     }
     const phone=String(fd.get('coachPhone')||'').replace(/\D/g,'');
     if(phone&&(phone.length<8||phone.length>15)){toast('El teléfono debe ir con prefijo internacional y sin +, por ejemplo 34600111222.');return;}
-    state.settings={...state.settings,clientPageUrl:url,coachName:String(fd.get('coachName')||'').trim()||DEFAULT_SETTINGS.coachName,coachPhone:phone,measures:fd.getAll('measures').filter(k=>MEASURES[k]),showMacrosToClient:fd.get('showMacrosToClient')==='on',allowSwaps:fd.get('allowSwaps')==='on',comp:[0,50,100].includes(Number(fd.get('comp')))?Number(fd.get('comp')):50,reviewDay:REVIEW_DAYS[fd.get('reviewDay')]?fd.get('reviewDay'):'MO',reviewTime:/^\d{2}:\d{2}$/.test(String(fd.get('reviewTime')))?String(fd.get('reviewTime')):'09:00',appUrl:(()=>{const v=String(fd.get('appUrl')||'').trim().split('#')[0];return /^https:\/\//.test(v)?v:'';})(),trendStep:Math.min(15,Math.max(2,Number(fd.get('trendStep'))||5)),keepTol:Math.min(1,Math.max(0.1,Number(String(fd.get('keepTol')).replace(',','.'))||0.25))};
+    state.settings={...state.settings,clientPageUrl:url,coachName:String(fd.get('coachName')||'').trim()||DEFAULT_SETTINGS.coachName,coachPhone:phone,measures:fd.getAll('measures').filter(k=>MEASURES[k]),showMacrosToClient:fd.get('showMacrosToClient')==='on',allowSwaps:fd.get('allowSwaps')==='on',seasonalRecipes:fd.get('seasonalRecipes')==='on',comp:[0,50,100].includes(Number(fd.get('comp')))?Number(fd.get('comp')):50,reviewDay:REVIEW_DAYS[fd.get('reviewDay')]?fd.get('reviewDay'):'MO',reviewTime:/^\d{2}:\d{2}$/.test(String(fd.get('reviewTime')))?String(fd.get('reviewTime')):'09:00',appUrl:(()=>{const v=String(fd.get('appUrl')||'').trim().split('#')[0];return /^https:\/\//.test(v)?v:'';})(),trendStep:Math.min(15,Math.max(2,Number(fd.get('trendStep'))||5)),keepTol:Math.min(1,Math.max(0.1,Number(String(fd.get('keepTol')).replace(',','.'))||0.25))};
     state.settingsAt=new Date().toISOString();saveState();closeModal();toast('Ajustes guardados.');
   });
 }
@@ -2761,7 +2784,7 @@ function bindEvents(){
     else if(action==='open-diet')openDiet(id);
     else if(action==='delete-diet')deleteDiet(id);
     else if(['st-add','st-remove','st-normalize'].includes(action))handleStructureClick(btn);
-    else if(['select-option','remove-ingredient','add-ingredient','save-diet','copy-diet','export-word','print-diet','share-diet','select-day','free-add','free-remove','fasting-spread','supp-remove','reroll-diet','shopping-list','save-template'].includes(action))handleDietEditorClick(btn);
+    else if(['select-option','remove-ingredient','add-ingredient','save-diet','copy-diet','eatout-guide','export-word','print-diet','share-diet','select-day','free-add','free-remove','fasting-spread','supp-remove','reroll-diet','shopping-list','save-template'].includes(action))handleDietEditorClick(btn);
     else if(action==='apply-sport')applySportDefaults();
     else if(action==='cut-client')openCutModal(id);
     else if(action==='trend-apply')applyTrend(id);

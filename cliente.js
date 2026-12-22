@@ -472,7 +472,7 @@
   /* ================= ME HE SALIDO DEL PLAN ================= */
   const round5 = g => Math.max(0, Math.round(g/5)*5);
   function openOffplan(){
-    const box=$('#offplan'); box.textContent=''; box.classList.remove('hidden'); $('#shop').classList.add('hidden'); $('#likes').classList.add('hidden');
+    const box=$('#offplan'); box.textContent=''; box.classList.remove('hidden'); $('#eatout')?.classList.add('hidden'); $('#shop').classList.add('hidden'); $('#likes').classList.add('hidden');
     box.append(el('h3',{textContent:'🍔 Me he salido del plan'}), el('p',{className:'fine',textContent:'Apunta lo que has comido y te propongo cómo seguir el resto del día. Un desliz no estropea tu progreso: cuenta lo que haces la mayoría de los días.'}));
     enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
     let di=activeDay; const daySel=el('select',{'aria-label':'Tipo de día'}); plan.days.forEach((d,i)=>daySel.append(el('option',{value:String(i),textContent:d.l||'Hoy',selected:i===di})));
@@ -544,7 +544,7 @@
     return skip;
   }
   function openShop(){
-    const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden'); $('#likes').classList.add('hidden');
+    const box=$('#shop'); box.textContent=''; box.classList.remove('hidden'); $('#eatout')?.classList.add('hidden'); $('#offplan').classList.add('hidden'); $('#likes').classList.add('hidden');
     box.append(el('h3',{textContent:'🛒 Lista de la compra'}));
     enrichOldPlan(); if(!planReady()) box.append(oldLinkNote());
     const wk=plan.days.length>=7; const two=plan.days.length>1&&!wk; const COOKED=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
@@ -609,8 +609,27 @@
   const LIKE_GROUPS = {'@pescado':'Pescado','@marisco':'Marisco','@huevo':'Huevo','@lacteos':'Lácteos','@frutossecos':'Frutos secos','@legumbres':'Legumbres','@carneroja':'Carne roja','@cerdo':'Cerdo','@setas':'Setas','@picante':'Picante'};
   const normLike = t => String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9ñ ]+/g,' ').replace(/\s+/g,' ').trim();
   const sameLike = (a,b) => { const x=normLike(a).split(' '), y=normLike(b).split(' '); return x.length===y.length && x.every((w,i)=>w===y[i]||w+'s'===y[i]||w+'es'===y[i]||y[i]+'s'===w||y[i]+'es'===w); };
+  // 1.33.0: guía para comer fuera (contenido en guias.js). Solo consejos; no cambia el plan.
+  function openEatOut(){
+    const box=$('#eatout'); box.textContent=''; box.classList.remove('hidden'); ['offplan','shop','likes'].forEach(id=>$('#'+id).classList.add('hidden'));
+    const G=window.JR_EATING_OUT; if(!G){ box.append(el('p',{className:'fine',textContent:'Guía no disponible.'})); return; }
+    box.append(el('h3',{textContent:'🍽 Comer fuera sin salirte del plan'}));
+    box.append(el('p',{className:'fine',textContent:'Elige dónde vas a comer y te digo qué pedir. Si puedes, intenta que se parezca a la comida de tu plan que toca a esa hora.'}));
+    const chips=el('div',{className:'eo-chips'}); const out=el('div',{className:'eo-out'});
+    const show=(id)=>{ out.textContent=''; chips.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));
+      if(id==='general'){ out.append(el('ul',{className:'eo-list'},G.general.map(t=>el('li',{textContent:t}))));
+        out.append(el('h4',{textContent:'Raciones con la mano (orientativo)'}), el('ul',{className:'eo-list'},G.hand.map(([a,b])=>el('li',{},[el('strong',{textContent:a+': '}),document.createTextNode(b)]))));
+        return; }
+      const p=G.places.find(x=>x.id===id); if(!p) return;
+      out.append(el('h4',{className:'eo-ok',textContent:'✅ Mejor elige'}), el('ul',{className:'eo-list'},p.best.map(t=>el('li',{textContent:t}))));
+      out.append(el('h4',{className:'eo-no',textContent:'⚠️ Con moderación'}), el('ul',{className:'eo-list'},p.limit.map(t=>el('li',{textContent:t}))));
+      out.append(el('p',{className:'eo-tip',textContent:'💡 '+p.tip}));
+    };
+    [['general','📋 Consejos generales'],...G.places.map(p=>[p.id,`${p.icon} ${p.name}`])].forEach(([id,label])=>{ const b=el('button',{type:'button',className:'eo-chip',textContent:label}); b.dataset.id=id; b.addEventListener('click',()=>show(id)); chips.append(b); });
+    box.append(chips,out); show('general');
+  }
   function openLikes(){
-    const box=$('#likes'); box.textContent=''; box.classList.remove('hidden'); $('#offplan').classList.add('hidden'); $('#shop').classList.add('hidden');
+    const box=$('#likes'); box.textContent=''; box.classList.remove('hidden'); $('#eatout')?.classList.add('hidden'); $('#offplan').classList.add('hidden'); $('#shop').classList.add('hidden');
     box.append(el('h3',{textContent:'🙅 Lo que no me gusta'}));
     box.append(el('p',{className:'fine',textContent:'Marca lo que no quieres comer. Se lo enviarás a tu entrenador junto con tu registro (desde «Medirme») y él preparará tu próximo plan sin esos alimentos. El plan que ves ahora no cambia solo.'}));
     const persist=()=>{ likes.sent=false; if(!store.set(likesKey, likes)) toast('No se ha podido guardar en este navegador.'); updateSend(); };
@@ -630,6 +649,7 @@
 
   function bindExtras(){
     $('#likes-btn').addEventListener('click',openLikes);
+    $('#eatout-btn')?.addEventListener('click',openEatOut);
     $('#offplan-btn').addEventListener('click',openOffplan);
     $('#shop-btn').addEventListener('click',openShop);
   }

@@ -218,3 +218,11 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 .link-btn{border:0;background:none;color:var(--magenta);text-decoration:underline;font-size:12px;cursor:pointer;padding:0}
 .raw-txt{display:block;color:var(--green);font-size:12px}
 @media print{.done-btn,.swap-btn,.swap-box,.done-summary,.link-btn{display:none!important}.swap-tag{color:#333}}
+/* 1.33.0 · Comer fuera */
+.eo-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.eo-chip{font:inherit;font-size:12px;padding:6px 10px;border-radius:20px;border:1px solid var(--line,#3a3560);background:transparent;color:inherit;cursor:pointer}
+.eo-chip.on{border-color:var(--cyan,#00e5ff);background:rgba(0,229,255,.12)}
+.eo-list{margin:4px 0 10px;padding-left:18px;line-height:1.5}
+.eo-ok{color:var(--green,#3dffa8);margin:10px 0 2px}.eo-no{color:var(--yellow,#ffd319);margin:10px 0 2px}
+.eo-tip{background:rgba(255,211,25,.08);border-left:3px solid var(--yellow,#ffd319);padding:8px 10px;border-radius:6px}
+@media print{#eatout{display:none!important}}
