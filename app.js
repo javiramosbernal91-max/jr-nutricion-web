@@ -392,6 +392,13 @@ const SPORT_TEMPLATES={
     desc:'El mismo plan todos los días, con 4 comidas sencillas.',src:'ACSM/AND/DC 2016; prioriza la adherencia.'}
 };
 function sportTemplateFor(client){const sp=client?.sport;return Object.keys(SPORT_TEMPLATES).find(k=>SPORT_TEMPLATES[k].sports.includes(sp))||'';}
+/* 1.36.0 · Días de entreno por cliente: se recuerdan al generar su plan semanal y se ponen solos al elegirlo en el
+   planificador (antes se usaban los del último plan, de cualquier cliente). */
+function applyClientTrainDays(){
+  const cl=getClient($('#planner-client')?.value);if(!cl||!Array.isArray(cl.trainDays))return;
+  document.querySelectorAll('.wk-train').forEach(x=>{x.checked=cl.trainDays.includes(Number(x.value));});
+  state.settings.planTrainDays=[...cl.trainDays];
+}
 function refreshSportTemplateSelect(){
   const sel=$('#sport-template');if(!sel)return;const c=getClient($('#planner-client').value);const rec=sportTemplateFor(c);const cur=sel.value;
   sel.innerHTML=`<option value="">— Elige un deporte para preparar la semana —</option>${Object.entries(SPORT_TEMPLATES).map(([k,t])=>`<option value="${k}">${escapeHtml(t.label)}${k===rec?' ★ su deporte':''}</option>`).join('')}`;sel.value=cur;
@@ -1444,10 +1451,12 @@ function generateDiet(){
   const week=i.week?{train:i.train}:null;
   if(week){const tr=days.find(d=>d.id==='train'),re=days.find(d=>d.id==='rest');
     days=WEEK_NAMES.map((n,k)=>{const t=i.train.includes(k);const b=t?tr:re;return {id:`wk${k}`,kind:t?'train':'rest',label:`${n} · ${t?'entreno':'descanso'}`,targets:{...b.targets}};});
-    if(!i.train.length&&!confirm('No has marcado ningún día de entrenamiento: los 7 días serán de descanso. ¿Continuar?'))return;}
+    if(!i.train.length&&!confirm('No has marcado ningún día de entrenamiento: los 7 días serán de descanso. ¿Continuar?'))return;
+    if(i.train.length>=6&&!confirm(`Has marcado ${i.train.length} días de entreno (llevan más kcal que los de descanso). ¿Entrena de verdad ${i.train.length} días a la semana?`))return;}
   const structure=st.map(x=>({name:String(x.name).trim(),type:x.type,share:Number(x.share),time:x.time||''}));
   const quick=$('#opt-quick').checked,useRecipes=$('#opt-recipes').checked,noRepeat=$('#opt-norepeat')?.checked!==false;
-  state.settings.planWeek=!!$('#opt-week')?.checked;state.settings.planTrainDays=plannerInputs().train;state.settings.planQuick=quick;state.settings.planRecipes=useRecipes;state.settings.planNoRepeat=noRepeat;
+  state.settings.planWeek=!!$('#opt-week')?.checked;state.settings.planTrainDays=plannerInputs().train;
+  {const cl=getClient($('#planner-client').value);if(cl&&$('#opt-week')?.checked){cl.trainDays=[...plannerInputs().train];cl.updatedAt=new Date().toISOString();}}state.settings.planQuick=quick;state.settings.planRecipes=useRecipes;state.settings.planNoRepeat=noRepeat;
   const hist=noRepeat?planHistoryAvoid(client.id):{avoidDishes:new Set(),avoidRecipes:new Set()};
   const diet=makeDiet(client,{name:$('#diet-name').value.trim(),notes:$('#diet-notes').value.trim(),goal:$('#diet-goal').value,structure,days,quick,useRecipes,avoidDishes:hist.avoidDishes,avoidRecipes:hist.avoidRecipes,week,
     macro:{adjust:Number(i.adjust),rest:i.twoDays?Number(i.rest):null,protein:Number(i.protein),fatValue:days[0].targets.fatValue,fatMode:days[0].targets.fatMode}});
@@ -2844,7 +2853,7 @@ function bindEvents(){
   $('#add-food-btn').addEventListener('click',()=>openFoodModal());$('#backup-btn')?.addEventListener('click',exportBackup);
   $('#client-search').addEventListener('input',renderClients);$('#client-sort').addEventListener('change',renderClients);$('#client-filters').addEventListener('click',e=>{const b=e.target.closest('.chip-btn');if(!b)return;clientFilter=b.dataset.filter;renderClients();});const refilterFoods=()=>{foodLimit=50;renderFoods();};$('#food-search').addEventListener('input',refilterFoods);$('#food-category-filter').addEventListener('change',refilterFoods);$('#food-source-filter').addEventListener('change',refilterFoods);$('#foods-more')?.addEventListener('click',()=>{foodLimit+=100;renderFoods();});
   $('#settings-btn').addEventListener('click',()=>openSettingsModal());$('#import-log-btn').addEventListener('click',()=>openImportModal());
-  $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';updatePlannerSummary();refreshSportTemplateSelect();});
+  $('#planner-client').addEventListener('change',()=>{$('#diet-goal').dataset.manual='';applyClientTrainDays();updatePlannerSummary();refreshSportTemplateSelect();});
   refreshSportTemplateSelect();$('#sport-template')?.addEventListener('change',e=>{if(e.target.value)applySportTemplate(e.target.value);});
   $('#diet-goal').addEventListener('change',()=>{const client=getClient($('#planner-client').value);if(client){$('#diet-goal').dataset.manual='true';$('#calorie-adjust').value=GOALS[$('#diet-goal').value].adjustment;$('#rest-adjust').value=GOALS[$('#diet-goal').value].adjustment-10;calculateAndRender();}});
   ['#calorie-adjust','#protein-factor','#fat-value','#rest-adjust'].forEach(sel=>$(sel).addEventListener('input',calculateAndRender));

@@ -19,7 +19,7 @@
     get(key, fallback){ try { const v=JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch(e){ return fallback; } },
     set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } }
   };
-  let swKey = null, swaps = [], doneKey = null, done = {}, rtKey = null, retos = {};
+  let swKey = null, swaps = [], doneKey = null, done = {}, rtKey = null, retos = {}, chKey = null, choices = {};
   let plan = null, logKey = null, entries = [], offKey = null, offplan = [], likesKey = null, likes = {g:[], sent:true}, toastTimer, activeDay = 0, dayInit = false;
   const CATS = new Set(['p','c','f','v','o','r']);
   const CAT_NAMES = {p:'Proteínas', c:'Hidratos', f:'Grasas', v:'Frutas y verduras', o:'Otros', r:'Recetas'};
@@ -100,7 +100,7 @@
       sw:(Array.isArray(d.sw)?d.sw:[]).slice(0,200).map(swapFood).filter(Boolean),
       yl:Object.fromEntries((d.yl&&typeof d.yl==='object'?Object.entries(d.yl):[]).slice(0,200).map(([k,v])=>[str(k,100),num(v,0.2,6)]).filter(([k,v])=>k&&v!==null)),
       cut:(d.cut&&num(d.cut.c,30,200)!==null&&!Number.isNaN(new Date(d.cut.w).getTime()))?{c:num(d.cut.c,30,200), w:str(d.cut.w,16), f:str(d.cut.f,16)}:null,
-      rc:(Array.isArray(d.rc)?d.rc:[]).slice(0,20).map(r=>{
+      rc:(Array.isArray(d.rc)?d.rc:[]).slice(0,200).map(r=>{
         if(r&&typeof r.r==='string'){const x=recipeParts(r.r); const g=num(r.g,1,5000); if(!x||g===null) return null; const k=g/x.total;
           r={n:`${x.R.name} · ${Math.round(g)} g`, i:x.parts.map(p=>[p.f.n, Math.round(p.g*k*(p.g*k<10?10:1))/(p.g*k<10?10:1), p.f.u]), no:`≈ ${fmt1(g/x.total)} ración(es) · En: ${str(r.w,300)}\nIngredientes pesados en crudo.\n${x.R.steps.map((t,j)=>`${j+1}. ${t}`).join('\n')}`};}
         return r;}).filter(Boolean).map(r=>({n:str(r?.n,100), i:items(r?.i), w:num(r?.w,1,20000), po:num(r?.po,1,50), no:str(r?.no,1000)})).filter(r=>r.n)
@@ -141,6 +141,8 @@
     offKey = `jr-cliente-fuera-${plan.c.id}`;
     offplan = (store.get(offKey, []) || []).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.d));
     swKey = `jr-cliente-cambios-${plan.c.id}`; swaps = (store.get(swKey, [])||[]).filter(x=>x&&typeof x.k==='string'&&x.to&&typeof x.to.n==='string');
+    // 1.36.0: opción elegida por el cliente en cada comida de cada día; se guarda en este móvil para este plan.
+    chKey = `jr-cliente-opciones-${plan.c.id}`; { const c=store.get(chKey,null); choices = c&&c.p===plan.p.d+plan.p.n&&c.s&&typeof c.s==='object'?c.s:{}; }
     rtKey = `jr-cliente-retos-${plan.c.id}`; { const r=store.get(rtKey, {}); retos = r&&typeof r==='object'&&!Array.isArray(r)?r:{}; }
     doneKey = `jr-cliente-hechas-${plan.c.id}`; const dn = store.get(doneKey, {}); done = dn&&typeof dn==='object'&&!Array.isArray(dn)?dn:{};
     applySwaps();
@@ -303,10 +305,11 @@
     card.append(el('div',{className:'meal-head'},[el('h3',{textContent:m.n}), m.h?el('span',{className:'time',textContent:m.h}):null, doneBtn]));
     if(!m.o.length) return card;
     const selected = Math.min(Math.max(m.s,0), m.o.length-1);
+    const ck=`${di}|${mi}`; const chosen = Number.isInteger(choices[ck])&&choices[ck]<m.o.length ? choices[ck] : selected;
     const chips = el('div',{className:'chips',role:'group'}); chips.setAttribute('aria-label',`Opciones de ${m.n}`);
     const panels = m.o.map((o, oi)=>{
       const name = o.q ? '⚡ Rápida' : `Opción ${oi+1}`;
-      const panel = el('div',{className:'option'+(oi===selected?'':' hidden')}); panel.dataset.label = `${name}${o.q?' (sin cocinar / para llevar)':''}${oi===selected?' · Recomendada':''}`;
+      const panel = el('div',{className:'option'+(oi===chosen?'':' hidden')}); panel.dataset.label = `${name}${o.q?' (sin cocinar / para llevar)':''}${oi===selected?' · Recomendada':''}`;
       if(o.q) panel.append(el('p',{className:'quick-hint',textContent:'Opción rápida: sin cocinar o para llevar, con los mismos objetivos.'}));
       if(o.n) panel.append(el('p',{className:'dish-name',textContent:`🍽 ${o.n}`}));
       const ul = el('ul'); o.i.forEach((it, ii)=>{ const [name, qty, unit, , cat, , spec, sw]=it; const k=`${di}|${mi}|${oi}|${ii}`;
@@ -314,17 +317,27 @@
         if(sw){ const undo=el('button',{type:'button',className:'link-btn',textContent:'deshacer'}); undo.addEventListener('click',async()=>{ swaps=swaps.filter(x=>x.k!==k); store.set(swKey,swaps); await reloadPlanView(); updateSend(); });
           nameBox.append(el('small',{className:'swap-tag',textContent:` 🔄 en lugar de ${sw.from} (${fmt1(sw.fq)} ${unit==='ml'?'ml':'g'}) `}), undo); }
         const li=el('li',{},[nameBox, el('span',{className:'qty',textContent:qtyTxt(qty, unit, spec)})]);
+        // 1.36.0: si es una receta, sus ingredientes (ya escalados a esta cantidad) se pueden ver aquí mismo.
+        const rec=/^🍳 /.test(name)?recipeFor(name, qty):null;
+        if(rec){ const det=el('details',{className:'inline-recipe'}); det.append(el('summary',{textContent:'📖 Ver ingredientes y cómo hacerla'}), el('ul',{},rec.i.map(([n,q,u])=>el('li',{textContent:`${n}: ${fmt1(q)} ${u}`})))); if(rec.no) det.append(el('p',{className:'fine',textContent:rec.no.replace(/^≈[^\n]*\n?/,'')}));
+          li.append(det); }
         if(!sw && plan.sw.length && MAIN[cat]){ const b=el('button',{type:'button',className:'swap-btn',textContent:'⇄',title:'Cambiar por otro alimento'}); b.setAttribute('aria-label',`Cambiar ${name}`); b.addEventListener('click',()=>openSwap(li, it, k)); li.append(b); }
         ul.append(li); });
       panel.append(ul);
       if(plan.mx && o.t && o.t.every(x=>x!==null)) panel.append(el('div',{className:'totals',textContent:`${fmt1(o.t[0])} kcal · Proteína ${fmt1(o.t[1])} g · Hidratos ${fmt1(o.t[2])} g · Grasas ${fmt1(o.t[3])} g`}));
-      const chip = el('button',{type:'button',className:'chip'+(oi===selected?' active':'')+(o.q?' quick':''),textContent:`${name}${oi===selected?' ★':''}`});
-      chip.setAttribute('aria-pressed', String(oi===selected));
-      chip.addEventListener('click',()=>{ panels.forEach((p,i)=>p.classList.toggle('hidden',i!==oi)); [...chips.children].forEach((c,i)=>{ c.classList.toggle('active',i===oi); c.setAttribute('aria-pressed',String(i===oi)); }); });
+      const chip = el('button',{type:'button',className:'chip'+(oi===chosen?' active':'')+(o.q?' quick':''),textContent:`${name}${oi===selected?' ★':''}`});
+      chip.setAttribute('aria-pressed', String(oi===chosen)); chip.title = oi===selected ? 'Recomendada por tu entrenador' : '';
+      chip.addEventListener('click',()=>{ panels.forEach((p,i)=>p.classList.toggle('hidden',i!==oi)); [...chips.children].forEach((c,i)=>{ c.classList.toggle('active',i===oi); c.setAttribute('aria-pressed',String(i===oi)); });
+        if(oi===selected) delete choices[ck]; else choices[ck]=oi; store.set(chKey,{p:plan.p.d+plan.p.n,s:choices}); });
       chips.append(chip); return panel;
     });
     card.append(chips, ...panels);
     return card;
+  }
+  function recipeFor(name, qty){
+    const base=String(name).replace(/^🍳 /,'').replace(/ \(receta\)$/,'').trim();
+    return plan.rc.find(r=>{ const m=/^(.*) · (\d+) g$/.exec(r.n); return m&&m[1].trim()===base&&Math.abs(Number(m[2])-qty)<=1; })
+        || plan.rc.find(r=>r.n.startsWith(base+' · '));
   }
   function renderMeals(){
     const wrap = $('#meals'); wrap.textContent='';
@@ -631,7 +644,8 @@
     const wk=plan.days.length>=7; const two=plan.days.length>1&&!wk; const COOKED=/cocinad|cocid|asad|hervid|a la plancha|al horno|escurrid/i;
     const num=(v)=>{ const i=el('input',{type:'number',min:'0',max:'14',value:String(v)}); i.inputMode='numeric'; return i; };
     const dIn=two?[num(4),num(3)]:wk?[num(1)]:[num(7)];
-    const mode=el('select',{},[el('option',{value:'rotate',textContent:'Ir rotando todas las opciones'}),el('option',{value:'sel',textContent:'Solo la opción recomendada'})]);
+    const mode=el('select',{},[el('option',{value:'chosen',textContent:'Las opciones que he elegido en mi plan'}),el('option',{value:'rotate',textContent:'Ir rotando todas las opciones'}),el('option',{value:'sel',textContent:'Solo la opción recomendada'})]);
+    mode.value='chosen';
     // 1.30.0: ordenar por pasillo del súper (por defecto) o por tipo de alimento; se recuerda en este móvil.
     const order=el('select',{},[el('option',{value:'aisle',textContent:'Pasillo del súper'}),el('option',{value:'type',textContent:'Tipo de alimento'})]); order.value=store.get('jr-cliente-orden-compra','aisle')==='type'?'type':'aisle';
     const free=(plan.fm||[]).filter(f=>f.r&&plan.days.some(d=>d.m.some(m=>m.n===f.r)));
@@ -650,12 +664,12 @@
       window.open(`https://wa.me/?text=${encodeURIComponent(pend)}`,'_blank','noopener'); });
     const clear=el('button',{type:'button',className:'btn',textContent:'Desmarcar todo'}); clear.addEventListener('click',()=>{ ticks.clear(); saveTicks(); draw(); });
     const draw=()=>{
-      let counts=dIn.map(i=>Math.min(14,Math.max(0,Math.round(Number(i.value)||0)))); if(wk) counts=plan.days.map(()=>Math.min(4,counts[0])); const total=counts.reduce((a,b)=>a+b,0); const rotate=mode.value==='rotate'; const acc=new Map();
+      let counts=dIn.map(i=>Math.min(14,Math.max(0,Math.round(Number(i.value)||0)))); if(wk) counts=plan.days.map(()=>Math.min(4,counts[0])); const total=counts.reduce((a,b)=>a+b,0); const rotate=mode.value==='rotate'; const useChosen=mode.value==='chosen'; const acc=new Map();
       // 1.28.0: comidas libres descontadas (misma regla que la app del entrenador: x por cada 7 días, desde los últimos días).
       const useFree=free.length>0&&freeCb.checked; const tdays=plan.days.map((d,i)=>({times:i<counts.length?(counts[i]||0):0, meals:d.m.map(m=>m.n)}));
       const skips=useFree?freeSkips(tdays,free):[];
       plan.days.forEach((d,i)=>{ const times=counts[Math.min(i,counts.length-1)]||0; if(i>=counts.length||times<=0) return;
-        d.m.forEach(m=>{ const opts=m.o.filter(o=>o&&o.i&&o.i.length); if(!opts.length) return; const start=Math.max(0,opts.indexOf(m.o[Math.min(Math.max(m.s||0,0),m.o.length-1)]));
+        d.m.forEach((m,mi)=>{ const opts=m.o.filter(o=>o&&o.i&&o.i.length); if(!opts.length) return; const ch=choices[`${i}|${mi}`]; const pickIdx=useChosen&&Number.isInteger(ch)&&ch<m.o.length?ch:Math.min(Math.max(m.s||0,0),m.o.length-1); const start=Math.max(0,opts.indexOf(m.o[pickIdx]));
           const n=Math.max(0,times-((skips[i]||{})[m.n]||0));
           for(let k=0;k<n;k++){ const o=opts[rotate?(start+k)%opts.length:start];
             o.i.forEach(x=>{ const parts=x[5]&&x[5].length?x[5]:[[x[0],x[1],x[2],x[4]||'o',x[6]]];
@@ -682,6 +696,8 @@
     fields.push(el('label',{className:'field'},[el('span',{textContent:'Opciones'}),mode]));
     fields.push(el('label',{className:'field'},[el('span',{textContent:'Ordenar por'}),order]));
     if(free.length) fields.push(el('label',{className:'check'},[freeCb,` Descontar mis comidas libres (${free.map(f=>`${f.n}: ${f.x}/semana en lugar de «${f.r}»`).join(' · ')})`]));
+    const nChosen=Object.keys(choices).length;
+    box.append(el('p',{className:'notes',textContent: nChosen?`✅ Usando las opciones que has elegido en tu plan (${nChosen} cambiada${nChosen===1?'':'s'}; en el resto, la recomendada ★). Para cambiar algo, toca otra opción en la comida y vuelve a abrir la lista.`:'Elige en cada comida de cada día la opción que vas a hacer (toca «Opción 2», «Opción 3»…) y la lista se hará con esas. Si no eliges nada, usa la recomendada ★.'}));
     box.append(el('div',{className:'shop-days'},fields), out, el('p',{className:'fine',textContent:'Toca un producto para tacharlo. «Ir rotando» cuenta un día de cada opción por turnos, empezando por la recomendada. Las recetas van desglosadas. Lo marcado como «cocinado» pesa distinto en crudo: compra según el producto. Redondea a envases.'}), el('div',{className:'actions'},[share, copy, clear]));
     draw();
   }
@@ -736,15 +752,15 @@
   }
 
   // 1.35.1: versión visible y aviso de novedades (una vez por versión) para que el cliente vea lo nuevo.
-  const APP_V='1.35.1';
-  const NEWS=[['🎯','Reto de la semana','challenge'],['📅','Tu semana','my-week'],['⏰','Ahora toca: la comida que te toca según la hora','now-next'],['🍽','Comer fuera: qué pedir en cada sitio','eatout-btn'],['🛒','Lista de la compra por pasillos del súper','shop-btn']];
+  const APP_V='1.36.0';
+  const NEWS=[['✅','La opción que elijas en cada comida se queda guardada y la lista de la compra usa esas','meals'],['📖','Las recetas se ven dentro de cada comida: «Ver ingredientes»','meals'],['🎯','Reto de la semana','challenge'],['📅','Tu semana','my-week'],['⏰','Ahora toca: la comida que te toca según la hora','now-next'],['🍽','Comer fuera: qué pedir en cada sitio','eatout-btn'],['🛒','Lista de la compra por pasillos del súper','shop-btn']];
   function renderWhatsNew(){
-    const box=$('#whatsnew'); if(!box) return; const key='jr-cliente-novedades'; if(store.get(key,'')==='1.35'){ box.classList.add('hidden'); return; }
+    const box=$('#whatsnew'); if(!box) return; const key='jr-cliente-novedades'; if(store.get(key,'')==='1.36'){ box.classList.add('hidden'); return; }
     box.textContent=''; box.append(el('strong',{textContent:'✨ Novedades en tu plan'}));
     const ul=el('ul'); NEWS.forEach(([i,t,id])=>{ const target=document.getElementById(id); if(!target||target.classList.contains('hidden')) return;
       const b=el('button',{type:'button',className:'wn-link',textContent:`${i} ${t}`}); b.addEventListener('click',()=>{ const n=document.getElementById(id); if(n&&!n.classList.contains('hidden')){ n.scrollIntoView({behavior:'smooth',block:'center'}); if(id.endsWith('-btn')) n.classList.add('flash-btn'),setTimeout(()=>n.classList.remove('flash-btn'),1500);} });
       ul.append(el('li',{},[b])); });
-    const close=el('button',{type:'button',className:'btn',textContent:'Entendido'}); close.addEventListener('click',()=>{ store.set(key,'1.35'); box.classList.add('hidden'); });
+    const close=el('button',{type:'button',className:'btn',textContent:'Entendido'}); close.addEventListener('click',()=>{ store.set(key,'1.36'); box.classList.add('hidden'); });
     box.append(ul, close); box.classList.remove('hidden');
   }
   (async function init(){

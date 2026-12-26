@@ -256,3 +256,10 @@ td{padding:8px 6px;border-bottom:1px solid var(--line);color:var(--ink-2)}
 .wn-link{font:inherit;background:none;border:0;color:inherit;text-align:left;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .flash-btn{outline:2px solid var(--yellow,#ffd319);outline-offset:2px}
 .foot .ver{opacity:.6;font-size:12px}
+/* 1.36.0 · Receta dentro de la comida */
+.inline-recipe{flex-basis:100%;margin:4px 0 2px;font-size:13px}
+.inline-recipe summary{cursor:pointer;color:var(--cyan,#00e5ff)}
+.inline-recipe ul{margin:4px 0;padding-left:18px}
+.inline-recipe p{white-space:pre-line}
+.option li{flex-wrap:wrap}
+.inline-recipe li{display:list-item;border:0;padding:2px 0;color:inherit}
