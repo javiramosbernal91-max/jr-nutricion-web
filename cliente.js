@@ -752,7 +752,7 @@
   }
 
   // 1.35.1: versión visible y aviso de novedades (una vez por versión) para que el cliente vea lo nuevo.
-  const APP_V='1.36.0';
+  const APP_V='1.37.0';
   const NEWS=[['✅','La opción que elijas en cada comida se queda guardada y la lista de la compra usa esas','meals'],['📖','Las recetas se ven dentro de cada comida: «Ver ingredientes»','meals'],['🎯','Reto de la semana','challenge'],['📅','Tu semana','my-week'],['⏰','Ahora toca: la comida que te toca según la hora','now-next'],['🍽','Comer fuera: qué pedir en cada sitio','eatout-btn'],['🛒','Lista de la compra por pasillos del súper','shop-btn']];
   function renderWhatsNew(){
     const box=$('#whatsnew'); if(!box) return; const key='jr-cliente-novedades'; if(store.get(key,'')==='1.36'){ box.classList.add('hidden'); return; }

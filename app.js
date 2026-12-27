@@ -1479,7 +1479,7 @@ function renderDietEditor(){
   const client=getClient(diet.clientId);const day=currentDay(diet);currentDayId=day.id;
   const totals=activeTotals(day);const target=day.targets||{};
   const excluded=excludedSet(client);const conflicts=dietConflicts(diet);const warnings=Array.isArray(diet.warnings)?diet.warnings:[];
-  editor.innerHTML=`<div class="diet-head"><div><div class="eyebrow">PROPUESTA EDITABLE · ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</div><h2>${escapeHtml(diet.name)}</h2><p>${escapeHtml(client?.name||diet.clientName||'Cliente')} · ${escapeHtml(goalLabel(diet.goal||client?.goal))}${diet.notes?` · ${escapeHtml(diet.notes)}`:''}</p></div><div class="diet-actions"><button type="button" class="btn btn-primary" data-action="share-diet">🔗 Enviar al cliente</button><button type="button" class="btn btn-secondary" data-action="reroll-diet" title="Cambia los alimentos de todo el plan manteniendo objetivos, comidas, ayuno, comidas libres y suplementos">🎲 Nuevas variantes</button><button type="button" class="btn btn-secondary" data-action="print-diet">PDF</button><details class="more-menu"><summary class="btn btn-ghost">⋯ Más</summary><div class="more-list"><button type="button" data-action="shopping-list">🛒 Lista de la compra</button><button type="button" data-action="copy-diet">📋 Copiar a otro cliente</button><button type="button" data-action="eatout-guide">🍽 Comer fuera</button><button type="button" data-action="save-template">⭐ Guardar como plantilla</button><button type="button" data-action="export-word">↓ Descargar Word</button><button type="button" data-action="save-diet">💾 Guardar cambios</button></div></details></div></div>
+  editor.innerHTML=`<div class="diet-head"><div><div class="eyebrow">PROPUESTA EDITABLE · ${new Date(diet.createdAt).toLocaleDateString('es-ES')}</div><h2>${escapeHtml(diet.name)}</h2><p>${escapeHtml(client?.name||diet.clientName||'Cliente')} · ${escapeHtml(goalLabel(diet.goal||client?.goal))}${diet.notes?` · ${escapeHtml(diet.notes)}`:''}</p></div><div class="diet-actions"><button type="button" class="btn btn-primary" data-action="share-diet">🔗 Enviar al cliente</button><button type="button" class="btn btn-secondary" data-action="adjust-diet" title="Cambia los días de entreno o las kcal sin rehacer el plan: se mantienen los platos y se ajustan las cantidades">✏️ Ajustar plan</button><button type="button" class="btn btn-secondary" data-action="reroll-diet" title="Cambia los alimentos de todo el plan manteniendo objetivos, comidas, ayuno, comidas libres y suplementos">🎲 Nuevas variantes</button><button type="button" class="btn btn-secondary" data-action="print-diet">PDF</button><details class="more-menu"><summary class="btn btn-ghost">⋯ Más</summary><div class="more-list"><button type="button" data-action="shopping-list">🛒 Lista de la compra</button><button type="button" data-action="copy-diet">📋 Copiar a otro cliente</button><button type="button" data-action="eatout-guide">🍽 Comer fuera</button><button type="button" data-action="save-template">⭐ Guardar como plantilla</button><button type="button" data-action="export-word">↓ Descargar Word</button><button type="button" data-action="save-diet">💾 Guardar cambios</button></div></details></div></div>
   ${weekOverviewHtml(diet,day)}
   ${diet.days.length>1?`<div class="day-tabs" role="group" aria-label="Tipo de día">${diet.days.map(d=>`<button type="button" class="day-tab ${d.id===day.id?'active':''}" aria-pressed="${d.id===day.id}" data-action="select-day" data-day="${d.id}">${escapeHtml(dayTitle(d))}<small>${fmt(d.targets.kcal)} kcal objetivo</small></button>`).join('')}</div>`:''}
   <div class="diet-summary" id="diet-summary"><div class="summary-chip"><small>Calorías elegidas${diet.days.length>1?` · ${escapeHtml(day.label.replace('Día de ','').toLowerCase())}`:''}</small><strong>${fmt(totals.kcal)} kcal</strong></div><div class="summary-chip"><small>Proteínas</small><strong>${fmt1(totals.p)} g</strong></div><div class="summary-chip"><small>Hidratos</small><strong>${fmt1(totals.c)} g</strong></div><div class="summary-chip"><small>Grasas</small><strong>${fmt1(totals.f)} g</strong></div></div>
@@ -1661,7 +1661,7 @@ function weekDocHtml(diet){
 function renderMealCard(diet,day,meal,excluded=new Set()){
   const d=`data-day="${escapeHtml(day.id)}" data-meal="${escapeHtml(meal.id)}"`;
   const outside=meal.time&&!inFastingWindow(diet.fasting,meal.time);
-  return `<article class="meal-card" data-meal-id="${escapeHtml(meal.id)}"><div class="meal-header"><div class="meal-title"><input class="meal-name-input" data-role="meal-name" ${d} value="${escapeHtml(meal.name)}" aria-label="Nombre de la comida" maxlength="40"><small>${escapeHtml(MEAL_TYPES[meal.type]?.label||'')} · ${Math.round(meal.share*100)} % del día</small></div><div class="meal-meta">${outside?'<span class="excluded-badge">Fuera de la ventana de ayuno</span>':''}<label class="meal-time"><span>Hora</span><input type="time" data-role="meal-time" ${d} value="${escapeHtml(meal.time||'')}"></label></div></div><div class="meal-body"><div class="option-switch">${meal.options.map((o,i)=>`<button type="button" aria-pressed="${i===(meal.selected||0)}" class="option-tab ${i===(meal.selected||0)?'active':''}" data-action="select-option" ${d} data-option="${i}">${optionTitle(o,i)}${i===(meal.selected||0)?' · Seleccionada':''}</button>`).join('')}</div>${meal.options.map((option,oi)=>{
+  return `<article class="meal-card" data-meal-id="${escapeHtml(meal.id)}"><div class="meal-header"><div class="meal-title"><input class="meal-name-input" data-role="meal-name" ${d} value="${escapeHtml(meal.name)}" aria-label="Nombre de la comida" maxlength="40"><small>${escapeHtml(MEAL_TYPES[meal.type]?.label||'')} · ${Math.round(meal.share*100)} % del día</small></div><div class="meal-meta">${outside?'<span class="excluded-badge">Fuera de la ventana de ayuno</span>':''}<label class="meal-time"><span>Hora</span><input type="time" data-role="meal-time" ${d} value="${escapeHtml(meal.time||'')}"></label><button type="button" class="row-action" data-action="reroll-meal" ${d} title="Cambia solo los platos de esta comida; el resto del plan no se toca">🎲 Otra</button></div></div><div class="meal-body"><div class="option-switch">${meal.options.map((o,i)=>`<button type="button" aria-pressed="${i===(meal.selected||0)}" class="option-tab ${i===(meal.selected||0)?'active':''}" data-action="select-option" ${d} data-option="${i}">${optionTitle(o,i)}${i===(meal.selected||0)?' · Seleccionada':''}</button>`).join('')}</div>${meal.options.map((option,oi)=>{
     const sum=sumIngredients(option.ingredients);
     return `<div class="option-panel ${oi===(meal.selected||0)?'active':''}" data-option-panel="${oi}">${option.dish?`<div class="dish-name">🍽 ${escapeHtml(option.dish)}</div>`:''}<table class="ingredient-table"><thead><tr><th>ALIMENTO</th><th>CANTIDAD</th><th>KCAL</th><th>PROTEÍNA</th><th>HC</th><th>GRASA</th><th></th></tr></thead><tbody>${option.ingredients.map((ing,ii)=>{
       const food=foodById(ing.foodId);if(!food)return `<tr><td colspan="7">Alimento no disponible (ID ${escapeHtml(ing.foodId)})</td></tr>`;
@@ -1741,6 +1741,8 @@ function handleDietEditorClick(button){
   }
   if(action==='save-diet'){saveState();toast('Cambios guardados.');return;}
   if(action==='reroll-diet'){rerollDiet(diet);return;}
+  if(action==='adjust-diet'){openAdjustDiet(diet);return;}
+  if(action==='reroll-meal'){rerollMeal(diet,button.dataset.day,button.dataset.meal);return;}
   if(action==='shopping-list'){openShoppingList(diet);return;}
   if(action==='copy-diet'){openCopyDiet(diet);return;}
   if(action==='eatout-guide'){openEatOutModal(getClient(diet.clientId));return;}
@@ -1980,6 +1982,66 @@ function openShoppingList(diet){
 function structureFromDiet(diet){
   const day=[...diet.days].sort((a,b)=>b.meals.length-a.meals.length)[0];
   return day.meals.map(m=>({name:m.name,type:m.type,share:Math.round(m.share*1000)/10,time:m.time||''}));
+}
+/* 1.37.0 · Modificar un plan sin rehacerlo. «Ajustar plan»: días de entreno (plan semanal) y kcal (mantener, recalcular
+   con la ficha actual o subir/bajar un %). Se mantienen platos, opciones, horas, ayuno, comidas libres, suplementos y
+   lo que el cliente haya elegido; las cantidades de cada día se escalan en proporción a sus kcal nuevas (proteína,
+   hidratos y grasa bajan o suben en la misma proporción: revísalo en los totales). «🎲 Otra» cambia solo una comida. */
+function adjustTargetsFor(diet,client,mode,pct){
+  const m=diet.macro||{};const cur={};diet.days.forEach(d=>{const k=dayKind(d);if(!cur[k])cur[k]=d.targets;});
+  const p=Number(m.protein)||1.8,fv=m.fatValue,fm=m.fatMode;const adj=Number.isFinite(Number(m.adjust))?Number(m.adjust):(GOALS[client.goal]?.adjustment??0);
+  const restAdj=Number.isFinite(Number(m.rest))&&m.rest!==null?Number(m.rest):adj-10;
+  const calc={train:calculateTargets(client,adj,p,fv,fm),rest:calculateTargets(client,restAdj,p,fv,fm),all:calculateTargets(client,adj,p,fv,fm)};
+  const out={};
+  ['train','rest','all'].forEach(k=>{
+    let t;
+    if(mode==='recalc')t=calc[k];
+    else if(cur[k])t={...cur[k]};
+    else{const ref=cur.train||cur.all||cur.rest;const refK=cur.train?'train':cur.all?'all':'rest';const r=ref&&calc[refK].kcal?ref.kcal/calc[refK].kcal:1;t={...calc[k]};['kcal','protein','fat','carbs'].forEach(x=>t[x]=round(t[x]*r));}
+    if(mode==='pct'&&pct){const f=1+pct/100;['kcal','carbs','fat'].forEach(x=>t[x]=round(t[x]*f));t.protein=round(t.protein*f);}
+    out[k]=t;});
+  return out;
+}
+function scaleDay(day,factor){
+  if(!(factor>0)||Math.abs(factor-1)<0.005)return;
+  day.meals.forEach(m=>m.options.forEach(o=>o.ingredients.forEach(i=>{const f=foodById(i.foodId);const g=Number(i.grams)*factor;i.grams=f?roundQty(f,g):round(g);})));
+}
+function openAdjustDiet(diet){
+  const client=getClient(diet.clientId);if(!client){toast('La ficha del cliente de este plan ya no existe.');return;}
+  const week=diet.days.length===7&&diet.days.every(d=>d.kind);
+  const html=`<p class="small-muted">Cambia el plan sin rehacerlo: se mantienen los platos, las opciones, las horas, el ayuno, las comidas libres, los suplementos y lo que el cliente haya elegido en su móvil. Las cantidades se ajustan en proporción a las kcal nuevas de cada día.</p>
+    ${week?`<fieldset class="field"><legend>Días de entreno</legend><div class="wk-row">${diet.days.map((d,k)=>`<label class="wk-chip"><input type="checkbox" class="adj-train" value="${k}" ${dayKind(d)==='train'?'checked':''}><span>${WEEK_NAMES[k].slice(0,3)}</span></label>`).join('')}</div><small class="small-muted">Un día que pasa a descanso baja a las kcal de descanso, y al revés.</small></fieldset>`:''}
+    <label class="field"><span>Kcal</span><select id="adj-mode"><option value="keep">Mantener las de ahora</option><option value="pct">Subir o bajar un porcentaje</option><option value="recalc">Recalcular con su ficha de hoy (peso ${fmt1(client.weight)} kg)</option></select></label>
+    <label class="field hidden" id="adj-pct-f"><span>Cambio (%)</span><input id="adj-pct" type="number" min="-30" max="30" step="1" value="-10" inputmode="numeric"><small class="small-muted">Por ejemplo, −10 si le está resultando demasiada comida.</small></label>
+    <div id="adj-preview" class="small-muted"></div>
+    <div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button type="button" class="btn btn-primary" id="adj-apply">Aplicar cambios</button></div>`;
+  openModal('✏️ Ajustar plan',html);
+  const read=()=>({mode:$('#adj-mode').value,pct:Math.max(-30,Math.min(30,Number($('#adj-pct').value)||0)),train:week?[...document.querySelectorAll('.adj-train:checked')].map(x=>Number(x.value)):null});
+  const preview=()=>{const r=read();$('#adj-pct-f').classList.toggle('hidden',r.mode!=='pct');const T=adjustTargetsFor(diet,client,r.mode,r.pct);
+    const rows=diet.days.map((d,k)=>{const kind=week?(r.train.includes(k)?'train':'rest'):dayKind(d);const now=Number(d.targets?.kcal)||0;const nw=T[kind]?.kcal||now;return {l:week?WEEK_NAMES[k].slice(0,3):(d.label||'Plan'),kind,now,nw};});
+    $('#adj-preview').innerHTML=`<table class="adj-table"><thead><tr><th></th><th>Ahora</th><th>Después</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escapeHtml(x.l)}${week?` · ${x.kind==='train'?'entreno':'descanso'}`:''}</td><td>${fmt(x.now)} kcal</td><td><strong>${fmt(x.nw)} kcal</strong>${x.now?` <small>(${x.nw-x.now>=0?'+':''}${fmt(x.nw-x.now)})</small>`:''}</td></tr>`).join('')}</tbody></table>`;};
+  ['#adj-mode','#adj-pct'].forEach(q=>$(q).addEventListener('input',preview));document.querySelectorAll('.adj-train').forEach(x=>x.addEventListener('change',preview));preview();
+  $('#adj-apply').addEventListener('click',()=>{const r=read();
+    if(week&&r.train.length>=6&&!confirm(`Has marcado ${r.train.length} días de entreno. ¿Es correcto?`))return;
+    const T=adjustTargetsFor(diet,client,r.mode,r.pct);
+    diet.days.forEach((d,k)=>{const kind=week?(r.train.includes(k)?'train':'rest'):dayKind(d);const nt=T[kind];if(!nt)return;const old=Number(d.targets?.kcal)||0;
+      if(week){d.kind=kind;d.label=`${WEEK_NAMES[k]} · ${kind==='train'?'entreno':'descanso'}`;}
+      d.targets={...d.targets,...nt};if(old>0)scaleDay(d,nt.kcal/old);});
+    if(week){diet.week={...(diet.week||{}),train:[...r.train]};client.trainDays=[...r.train];client.updatedAt=new Date().toISOString();}
+    diet.targets={...diet.days[0].targets};diet.updatedAt=new Date().toISOString();diet.adjustedAt=diet.updatedAt;
+    saveState();closeModal();renderDietEditor();renderDashboard?.();
+    toast('Plan ajustado. Revisa los totales y reenvíaselo (o «Actualizar enlace»): sus opciones elegidas se mantienen.');});
+}
+function rerollMeal(diet,dayId,mealId){
+  const client=getClient(diet.clientId);if(!client){toast('La ficha del cliente de este plan ya no existe.');return;}
+  const di=diet.days.findIndex(d=>d.id===dayId);const day=diet.days[di];const mi=day?day.meals.findIndex(m=>m.id===mealId):-1;if(mi<0)return;
+  if(!confirm(`Se cambiarán los platos de «${day.meals[mi].name}»${diet.days.length>1?` del ${day.label||'día'}`:''}. El resto del plan no cambia. ¿Continuar?`))return;
+  const avoid=new Set(day.meals[mi].options.map(o=>o.dish).filter(Boolean));
+  const nd=makeDiet(client,{name:diet.name,notes:diet.notes,goal:diet.goal,structure:diet.plan?.structure||structureFromDiet(diet),
+    days:[{id:day.id,...(day.kind?{kind:day.kind}:{}),label:day.label,targets:day.targets}],macro:diet.macro,quick:!!diet.plan?.quick,useRecipes:!!diet.plan?.useRecipes,avoidDishes:avoid,avoidRecipes:new Set()});
+  const nm=nd.days[0]?.meals[mi];if(!nm){toast('No se ha podido generar otra opción.');return;}
+  const m=day.meals[mi];m.options=nm.options;m.selected=0;diet.updatedAt=new Date().toISOString();
+  saveState();renderDietEditor();toast(`«${m.name}» cambiada. Revisa y reenvía el plan.`);
 }
 function rerollDiet(diet){
   const client=getClient(diet.clientId);if(!client){toast('La ficha del cliente de este plan ya no existe.');return;}
@@ -2832,7 +2894,7 @@ function bindEvents(){
     else if(action==='open-diet')openDiet(id);
     else if(action==='delete-diet')deleteDiet(id);
     else if(['st-add','st-remove','st-normalize'].includes(action))handleStructureClick(btn);
-    else if(['select-option','remove-ingredient','add-ingredient','save-diet','copy-diet','eatout-guide','export-word','print-diet','share-diet','select-day','free-add','free-remove','fasting-spread','supp-remove','reroll-diet','shopping-list','save-template'].includes(action))handleDietEditorClick(btn);
+    else if(['select-option','remove-ingredient','add-ingredient','save-diet','copy-diet','eatout-guide','adjust-diet','reroll-meal','export-word','print-diet','share-diet','select-day','free-add','free-remove','fasting-spread','supp-remove','reroll-diet','shopping-list','save-template'].includes(action))handleDietEditorClick(btn);
     else if(action==='apply-sport')applySportDefaults();
     else if(action==='cut-client')openCutModal(id);
     else if(action==='trend-apply')applyTrend(id);

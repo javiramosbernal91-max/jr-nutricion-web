@@ -458,3 +458,8 @@ select option{background:var(--surface);color:var(--ink)}
 .compliance-box ul{margin:6px 0 0;padding-left:18px}
 .resend-banner{border:1px solid rgba(0,229,255,.4);background:rgba(0,229,255,.06);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5}
 .resend-banner .mini-btn{margin-left:6px}
+/* 1.37.0 · Ajustar plan */
+.wk-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.adj-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.adj-table td,.adj-table th{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.08);text-align:left}
+.modal fieldset.field{border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 12px}
